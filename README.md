@@ -105,8 +105,11 @@ choose, and hides with a key.
 
 ## Getting started
 
-1. Download the `.exe` from the [latest release](https://github.com/Xtendr/StashSession/releases/latest) and open it.
-   It is one file, with nothing to install.
+1. Download Stash Session from the [latest release](https://github.com/Xtendr/StashSession/releases/latest) and open it.
+   There are two versions of the same app:
+   - **`StashSession-…-setup.exe`** installs it and adds it to the Start menu. It doesn't need administrator rights.
+     Pick this one if you're not sure.
+   - **`StashSession-…-portable.exe`** is the app in one file, with nothing to install.
 2. Set the game to **Windowed Fullscreen**, open one of the six tabs and press **F6**. Compare the numbers once and
    click **Looks right**.
 3. Press **F6** on each tab you want to track, and go play.
@@ -133,6 +136,7 @@ one such as Ctrl+Shift+S. On some laptops you need to hold Fn for the F keys.
 - It doesn't read the game's memory, change its files or press anything in the game.
 - It only goes online to fetch prices.
 - Your sessions are saved in one file on your computer: `%APPDATA%\stash-session\data.json`.
+  Both versions use the same file, and uninstalling keeps it unless you tick **Delete the application data**.
 
 ## About the prices
 
@@ -152,8 +156,10 @@ npm install
 npx tauri build --no-bundle
 ```
 
-The finished app is `app/src-tauri/target/release/stash-session.exe`. To run the tests, use `cargo test` in
-`app/src-tauri`. They check every number in six real stash pictures, at many sizes.
+The finished app is `app/src-tauri/target/release/stash-session.exe`. Leave out `--no-bundle` to get the installer too,
+in `app/src-tauri/target/release/bundle/nsis`.
+
+To run the tests, use `cargo test` in `app/src-tauri`. They check every number in six real stash pictures, at many sizes.
 
 ## How it works
 
