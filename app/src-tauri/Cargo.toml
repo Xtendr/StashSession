@@ -1,0 +1,37 @@
+[package]
+name = "stash-session"
+version = "0.8.0"
+edition = "2021"
+rust-version = "1.96"
+
+[lib]
+name = "stash_session_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+base64 = "0.23.1"
+fast_image_resize = "6.2.0"
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
+rayon = "1.12.0"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tauri = { version = "2", features = [] }
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-single-instance = "2"
+ureq = { version = "3", features = ["gzip", "json"] }
+xcap = "0.11.0"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
+
+# image matching is far too slow unoptimised
+[profile.dev.package."*"]
+opt-level = 3
+[profile.dev]
+opt-level = 2

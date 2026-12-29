@@ -1,0 +1,13 @@
+# Only the app and its documentation are public. Everything else in this folder stays local.
+/*
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/app
+!/docs
+/app/node_modules
+/app/dist
+/app/src-tauri/target
+/app/src-tauri/gen
+/app/src-tauri/tests/fixtures/friend*.png
+*.log

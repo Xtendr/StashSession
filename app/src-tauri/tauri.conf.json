@@ -1,0 +1,14 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Stash Session",
+  "version": "0.8.0",
+  "identifier": "stash-session",
+  "build": { "beforeBuildCommand": "npm run build", "frontendDist": "../dist" },
+  "app": {
+    "windows": [
+      { "label": "main", "title": "Stash Session", "width": 480, "height": 780, "minWidth": 420, "minHeight": 520, "decorations": false, "theme": "Dark", "backgroundColor": "#0b0b0c" }
+    ],
+    "security": { "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src ipc: http://ipc.localhost" }
+  },
+  "bundle": { "active": false, "icon": ["icons/icon.ico", "icons/32x32.png", "icons/128x128.png"] }
+}

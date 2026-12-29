@@ -1,0 +1,196 @@
+<p align="center">
+  <a href="https://github.com/Xtendr/StashSession/releases/latest"><img src="docs/readme/hero.webp" alt="Stash Session: a session profit of 28.79 Divine at 12.89 per hour, with the gain for every item"></a>
+</p>
+
+<h1 align="center">Stash Session</h1>
+
+<p align="center">
+  <b>Know what every Path of Exile 2 session earned.</b>
+</p>
+
+<p align="center">
+  A free Windows app that reads your special stash tabs before and after you play,<br>
+  and shows your profit in Divine, item by item and per hour.
+</p>
+
+<p align="center">
+  <a href="https://github.com/Xtendr/StashSession/releases/latest"><img src="https://img.shields.io/github/v/release/Xtendr/StashSession?style=flat-square&label=version&color=C8913C" alt="Latest version"></a>
+  <a href="https://github.com/Xtendr/StashSession/releases"><img src="https://img.shields.io/github/downloads/Xtendr/StashSession/total?style=flat-square&label=downloads&color=C8913C" alt="Downloads"></a>
+  <img src="https://img.shields.io/badge/platform-Windows-C8913C?style=flat-square" alt="Platform: Windows">
+  <a href="https://tauri.app"><img src="https://img.shields.io/badge/built%20with-Tauri%202-C8913C?style=flat-square&logo=tauri&logoColor=white" alt="Built with Tauri 2"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Xtendr/StashSession/releases/latest"><b>Download for Windows</b></a> &nbsp;·&nbsp;
+  <a href="#features">Features</a> &nbsp;·&nbsp;
+  <a href="#getting-started">Getting started</a> &nbsp;·&nbsp;
+  <a href="#privacy">Privacy</a> &nbsp;·&nbsp;
+  <a href="#build-it-yourself">Build it yourself</a>
+</p>
+
+<p align="center">
+  <a href="https://www.buymeacoffee.com/xtendr"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" height="40"></a>
+</p>
+
+<br>
+
+![Three steps: press F6 on each tab before you play, go play, and press F6 on the same tabs again to see your profit](docs/readme/how.webp)
+
+## Features
+
+### It reads the numbers for you
+
+![A Currency stash tab in the game next to Stash Session, which lists the same items with the number it read under each one](docs/readme/read.webp)
+
+There is nothing to type in and no account to connect. Press one key with your stash open, and the app finds the stash
+on your screen, sees which tab it is and reads every stack.
+
+It works with these six special tabs:
+
+<table align="center">
+  <tr>
+    <td align="center" width="130"><img src="docs/readme/tabs/currency.webp" width="56" alt=""><br><b>Currency</b></td>
+    <td align="center" width="130"><img src="docs/readme/tabs/abyss.webp" width="56" alt=""><br><b>Abyss</b></td>
+    <td align="center" width="130"><img src="docs/readme/tabs/essence.webp" width="56" alt=""><br><b>Essence</b></td>
+    <td align="center" width="130"><img src="docs/readme/tabs/expedition.webp" width="56" alt=""><br><b>Expedition</b></td>
+    <td align="center" width="130"><img src="docs/readme/tabs/delirium.webp" width="56" alt=""><br><b>Delirium</b></td>
+    <td align="center" width="130"><img src="docs/readme/tabs/ritual.webp" width="56" alt=""><br><b>Ritual</b></td>
+  </tr>
+</table>
+
+Normal tabs, gear and maps can't be read.
+
+### See where the profit came from
+
+![The Session page in a wide window: profit, what was gained and spent, the hourly rate, and every item grouped by stash tab](docs/readme/wide.webp)
+
+Every item that changed is listed with its old count, its new count and what the difference is worth. The best tab comes
+first. What you spent is subtracted, so the total is what you really made.
+
+### An overlay in the game
+
+![The overlay in two states: 3 of 6 tabs scanned before playing, and the profit right after a scan](docs/readme/overlay.webp)
+
+See your profit and your hourly rate without leaving the game. The overlay confirms each scan, sits in the corner you
+choose, and hides with a key.
+
+### And the rest
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/readme/stash.webp" alt="The Stash page: 170.6 Divine across six tabs, with every item sorted by value">
+      <p><b>What your stash is worth.</b> All scanned tabs together, sorted by value. Search it, or look at one tab at a
+      time.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/readme/history.webp" alt="The History page: two sessions in one day, with the profit for each stash tab">
+      <p><b>Every session, day by day.</b> Look back at what each one earned, or continue the latest where you left
+      off.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/readme/check.webp" alt="Two numbers to check: one to confirm with Yes, one to type in">
+      <p><b>It asks when it isn't sure.</b> Uncertain numbers are listed at the top, and the total says "not final yet"
+      until you answer.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/readme/add.webp" alt="Adding three Omens of Whittling by hand">
+      <p><b>Fix anything.</b> Edit a number, leave an item out, or add what you keep in other tabs. <b>Ctrl+Z</b> takes
+      it back.</p>
+    </td>
+  </tr>
+</table>
+
+## Getting started
+
+1. Download the `.exe` from the [latest release](https://github.com/Xtendr/StashSession/releases/latest) and open it.
+   It is one file, with nothing to install.
+2. Set the game to **Windowed Fullscreen**, open one of the six tabs and press **F6**. Compare the numbers once and
+   click **Looks right**.
+3. Press **F6** on each tab you want to track, and go play.
+4. Put your loot in the stash and press **F6** on the same tabs again.
+
+> [!NOTE]
+> The app isn't signed, so Windows may say **"Windows protected your PC"** the first time. Click **More info** and then
+> **Run anyway**, or [build it yourself](#build-it-yourself) from this code.
+
+| | |
+| --- | --- |
+| **F6** | Scan the open stash tab |
+| **F7** | Show or hide the overlay |
+| **Ctrl+Z** | Undo in the app, back to your latest scan |
+| **E** | Edit numbers on the Stash page |
+
+You can change F6 and F7 in Settings. If a key does nothing, another program is probably using it, so pick a different
+one such as Ctrl+Shift+S. On some laptops you need to hold Fn for the F keys.
+
+## Privacy
+
+- The app takes one picture of your screen when you press the scan key, reads the numbers and throws the picture away.
+  Pictures never leave your computer.
+- It doesn't read the game's memory, change its files or press anything in the game.
+- It only goes online to fetch prices.
+- Your sessions are saved in one file on your computer: `%APPDATA%\stash-session\data.json`.
+
+## About the prices
+
+Prices come from the public hourly currency exchange data by Grinding Gear Games. The feed only has finished hours, so
+prices are always a little behind. A session keeps its own prices, so old results don't change later. Rarely traded
+items can have odd prices. If one looks wrong, leave the item out.
+
+## Build it yourself
+
+You need [Node.js](https://nodejs.org), [Rust](https://rustup.rs) and Tauri's
+[prerequisites for Windows](https://v2.tauri.app/start/prerequisites/#windows).
+
+```bash
+git clone https://github.com/Xtendr/StashSession.git
+cd StashSession/app
+npm install
+npx tauri build --no-bundle
+```
+
+The finished app is `app/src-tauri/target/release/stash-session.exe`. To run the tests, use `cargo test` in
+`app/src-tauri`. They check every number in six real stash pictures, at many sizes.
+
+## How it works
+
+Stash Session is a [Tauri 2](https://tauri.app) app: a Rust core that finds and reads the stash, with an interface in
+React.
+
+- **Finding the stash:** it looks for the stash window's title bar at any size, then lines up the slots.
+- **Reading the numbers:** every digit is compared with samples from the game's own font. When two readings are too
+  close, the number is marked for you to check.
+- **Knowing the items:** most slots always hold the same item. Slots that can hold anything are recognised by their
+  picture.
+
+```
+app/src/                 interface (React, TypeScript, Tailwind)
+app/src-tauri/src/       Rust core: reading, sessions, prices, windows
+app/src-tauri/assets/    slot layout, digit samples and item pictures
+app/src-tauri/tests/     six stash pictures and their right answers
+docs/readme/             the images in this README
+```
+
+If the game changes a stash tab, `app/src-tauri/assets/layout.json` is the file to update. It says which item belongs in
+which slot.
+
+## Feedback
+
+Found a bug, or a number it reads wrong? [Open an issue](https://github.com/Xtendr/StashSession/issues). A screenshot of
+the stash tab helps a lot.
+
+## Credits
+
+Item names come from the community's [RePoE](https://github.com/repoe-fork/repoe-fork.github.io) data. The typeface is
+[Geist](https://github.com/vercel/geist-font). Item art and the stash pictures belong to Grinding Gear Games.
+
+This product isn't affiliated with or endorsed by Grinding Gear Games in any way.
+
+<br>
+
+<p align="center">
+  <sub>Made by <a href="https://github.com/Xtendr">Nicolai Brøndum Knudsen</a>.</sub>
+</p>

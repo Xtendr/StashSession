@@ -1,0 +1,776 @@
+//! The Windows side: hotkeys, one screen picture per press, the overlay window and saved data.
+
+use crate::prices::{Market, Prices};
+use crate::reader::{self, Place, Scan, ScanError, State as Slot, ITEMS, TABS};
+use crate::session::{Count, Held, Session, Stash, Which};
+use base64::Engine;
+use image::RgbImage;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::path::PathBuf;
+use std::str::FromStr;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutState};
+
+/// Exiled Exchange 2's default keys.
+const TAKEN: [&str; 5] = ["Shift+Space", "F5", "F9", "Ctrl+D", "Ctrl+E"];
+const OVERLAY_SIZE: (f64, f64) = (300.0, 380.0);
+
+/// Which screen the stash is on, and where.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Spot {
+    screen: (i32, i32, u32, u32),
+    place: Place,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+struct Settings {
+    scan_key: String,
+    overlay_key: String,
+    overlay_on: bool,
+    overlay_corner: String,
+    league: Option<String>,
+    spot: Option<Spot>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            scan_key: "F6".into(),
+            overlay_key: "F7".into(),
+            overlay_on: true,
+            overlay_corner: "top-right".into(),
+            league: None,
+            spot: None,
+        }
+    }
+}
+
+/// The stash "tab" for items you add yourself.
+const BY_HAND: &str = "manual";
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Saved {
+    settings: Settings,
+    session: Session,
+    past: Vec<Session>,
+    stash: Stash,
+}
+
+#[derive(Default)]
+struct Live {
+    saved: Saved,
+    prices: Prices,
+    leagues: Vec<String>,
+    price_time: Option<u64>,
+    price_error: Option<String>,
+    key_errors: Vec<String>,
+    setup: bool,
+    /// Emptied by a scan: stepping back past one would lose it.
+    undo: Vec<Undo>,
+}
+
+/// How things were before something you did, so it can be taken back.
+struct Undo {
+    kind: &'static str,
+    code: Option<String>,
+    at: u64,
+    session: Session,
+    stash: Stash,
+    past: usize,
+}
+
+impl Live {
+    /// Call before changing anything the user might want back.
+    fn remember(&mut self, kind: &'static str, code: Option<&str>, at: u64) {
+        // both numbers of a row are saved together: one step back
+        if self.undo.last().is_some_and(|u| u.kind == kind && u.code.as_deref() == code && kind == "change" && at.saturating_sub(u.at) < 500) {
+            return;
+        }
+        if self.undo.len() == 20 {
+            self.undo.remove(0);
+        }
+        let Saved { session, stash, past, .. } = &self.saved;
+        self.undo.push(Undo { kind, code: code.map(Into::into), at, session: session.clone(), stash: stash.clone(), past: past.len() });
+    }
+
+    fn step_back(&mut self) {
+        let Some(u) = self.undo.pop() else { return };
+        self.saved.past.truncate(u.past);
+        self.saved.stash = u.stash;
+        self.saved.session = u.session;
+        self.saved.session.prices.extend(self.prices.clone());
+        // the one before it had its moment on screen already
+        if let Some(u) = self.undo.last_mut() {
+            u.at = 0;
+        }
+    }
+}
+
+struct Shot {
+    screen: (i32, i32, u32, u32),
+    img: RgbImage,
+    found: Option<Place>,
+}
+
+#[derive(Default)]
+struct Core {
+    live: Mutex<Live>,
+    market: Mutex<Market>,
+    shot: Mutex<Option<Shot>>,
+    busy: AtomicBool,
+    peek: AtomicU64,
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64
+}
+
+fn data_file(app: &AppHandle) -> Option<PathBuf> {
+    #[cfg(debug_assertions)]
+    if let Ok(p) = std::env::var("STASH_SESSION_DATA") {
+        return Some(p.into());
+    }
+    Some(app.path().app_data_dir().ok()?.join("data.json"))
+}
+
+fn save(app: &AppHandle, saved: &Saved) {
+    let Some(file) = data_file(app) else { return };
+    let write = || -> std::io::Result<()> {
+        std::fs::create_dir_all(file.parent().unwrap())?;
+        let tmp = file.with_extension("tmp");
+        std::fs::write(&tmp, serde_json::to_vec(saved)?)?;
+        std::fs::rename(&tmp, &file)
+    };
+    if let Err(e) = write() {
+        notice(app, "warn", &format!("Couldn't save: {e}"));
+    }
+}
+
+fn load(app: &AppHandle) -> Saved {
+    let Some(file) = data_file(app) else { return Saved::default() };
+    let Ok(raw) = std::fs::read(&file) else { return Saved::default() };
+    serde_json::from_slice(&raw).unwrap_or_else(|_| {
+        // keep an unreadable file instead of overwriting someone's history
+        let _ = std::fs::rename(&file, file.with_extension("broken.json"));
+        Saved::default()
+    })
+}
+
+fn view(l: &Live) -> Value {
+    json!({
+        "settings": {
+            "scanKey": l.saved.settings.scan_key,
+            "overlayKey": l.saved.settings.overlay_key,
+            "overlayOn": l.saved.settings.overlay_on,
+            "overlayCorner": l.saved.settings.overlay_corner,
+            "league": l.saved.settings.league.clone().or_else(|| l.leagues.first().cloned()),
+        },
+        "ready": l.saved.settings.spot.is_some(),
+        "setup": l.setup,
+        "session": l.saved.session,
+        "stash": l.saved.stash,
+        "leagues": l.leagues,
+        "priceTime": l.price_time,
+        "priceError": l.price_error,
+        "keyErrors": l.key_errors,
+        "pastCount": l.saved.past.len(),
+        "undo": l.undo.last().map(|u| json!({ "kind": u.kind, "code": u.code, "at": u.at })),
+        "version": env!("CARGO_PKG_VERSION"),
+    })
+}
+
+/// Change something, save it and tell both windows.
+fn change<R>(app: &AppHandle, f: impl FnOnce(&mut Live) -> R) -> R {
+    let core = app.state::<Core>();
+    let mut l = core.live.lock().unwrap();
+    let r = f(&mut l);
+    save(app, &l.saved);
+    let v = view(&l);
+    drop(l);
+    let _ = app.emit("state", v);
+    r
+}
+
+/// Short message in both windows. A hidden overlay shows itself briefly so a scan is never silent.
+fn notice(app: &AppHandle, kind: &str, text: &str) {
+    tell(app, json!({ "kind": kind, "text": text }));
+}
+
+fn tell(app: &AppHandle, message: Value) {
+    let _ = app.emit("notice", message);
+    let core = app.state::<Core>();
+    let turn = core.peek.fetch_add(1, Ordering::SeqCst) + 1;
+    let Some(w) = app.get_webview_window("overlay") else { return };
+    let _ = w.show();
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(4));
+        let core = app.state::<Core>();
+        let keep = core.live.lock().unwrap().saved.settings.overlay_on;
+        if !keep && core.peek.load(Ordering::SeqCst) == turn {
+            let _ = w.hide();
+        }
+    });
+}
+
+// ---------- screen ----------
+
+/// Take one picture of one screen. Only ever called from a key press.
+fn capture(app: &AppHandle, spot: Option<&Spot>) -> Result<((i32, i32, u32, u32), RgbImage), String> {
+    #[cfg(debug_assertions)]
+    if let Ok(p) = std::env::var("STASH_SESSION_SHOT") {
+        // tests put a file name in this file
+        let name = std::fs::read_to_string(p).map_err(|e| e.to_string())?;
+        let img = image::open(name.trim()).map_err(|e| e.to_string())?.to_rgb8();
+        return Ok(((0, 0, img.width(), img.height()), img));
+    }
+    let err = |e: xcap::XCapError| format!("Couldn't read the screen: {e}");
+    let cursor = app.cursor_position().map(|p| (p.x as i32, p.y as i32)).unwrap_or_default();
+    let mut pick = None;
+    for m in xcap::Monitor::all().map_err(err)? {
+        let r = (m.x().map_err(err)?, m.y().map_err(err)?, m.width().map_err(err)?, m.height().map_err(err)?);
+        let hit = match spot {
+            Some(s) => s.screen == r,
+            None => cursor.0 >= r.0 && cursor.1 >= r.1 && cursor.0 < r.0 + r.2 as i32 && cursor.1 < r.1 + r.3 as i32,
+        };
+        if hit {
+            pick = Some((r, m));
+        }
+    }
+    let (r, m) = pick.ok_or("Your screen size changed. Open Settings and set up the stash again.")?;
+    let shot = m.capture_image().map_err(err)?;
+    let (w, h) = (shot.width(), shot.height());
+    let rgb = shot.into_raw().chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
+    Ok((r, RgbImage::from_raw(w, h, rgb).ok_or("Couldn't read the screen")?))
+}
+
+fn pressed_scan(app: &AppHandle) {
+    let core = app.state::<Core>();
+    if core.busy.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        if let Err(e) = do_scan(&app) {
+            notice(&app, "warn", &e);
+        }
+        app.state::<Core>().busy.store(false, Ordering::SeqCst);
+    });
+}
+
+fn do_scan(app: &AppHandle) -> Result<(), String> {
+    let core = app.state::<Core>();
+    let (setup, spot) = {
+        let l = core.live.lock().unwrap();
+        (l.setup || l.saved.settings.spot.is_none(), l.saved.settings.spot.clone())
+    };
+    let (screen, img) = capture(app, spot.as_ref().filter(|_| !setup))?;
+    if setup {
+        let found = reader::snap_auto(&img).map(|f| f.1);
+        *core.shot.lock().unwrap() = Some(Shot { screen, img, found });
+        change(app, |l| l.setup = true);
+        let _ = app.emit("shot", ());
+        if let Some(w) = app.get_webview_window("main").filter(|_| !testing()) {
+            let _ = w.unminimize();
+            let _ = w.set_focus();
+        }
+        return Ok(());
+    }
+    let scan = reader::scan(&img, &spot.unwrap().place).map_err(|e| match e {
+        ScanError::NoStash => "Stash not found. Open it and press the key again.".to_string(),
+        ScanError::UnknownTab => "This tab isn't supported. Open a currency, essence or similar tab.".to_string(),
+    })?;
+    record(app, &scan);
+    Ok(())
+}
+
+fn record(app: &AppHandle, scan: &Scan) {
+    let unknown = scan.slots.iter().filter(|s| s.code.is_empty()).count();
+    let (first, unsure) = change(app, |l| {
+        l.undo.clear();
+        let before = l.saved.stash.get(&scan.tab).map(|h| &h.counts);
+        let first = l.saved.session.add(scan, now_ms(), before);
+        let unsure = l.saved.session.tabs[&scan.tab].now.values().filter(|c| c.check).count();
+        l.saved.session.update_stash(&mut l.saved.stash);
+        let p = l.prices.clone();
+        l.saved.session.prices.extend(p);
+        (first, unsure)
+    });
+    let mut text = format!("{} {}.", scan.label, if first { "saved" } else { "scanned" });
+    if unsure > 0 {
+        text += &format!(" {unsure} {} checking.", if unsure == 1 { "number needs" } else { "numbers need" });
+    }
+    if unknown > 0 {
+        text += &format!(" {unknown} {} recognised and not counted.", if unknown == 1 { "item wasn't" } else { "items weren't" });
+    }
+    let kind = if unsure + unknown > 0 { "warn" } else { "ok" };
+    tell(app, json!({ "kind": kind, "text": text, "tab": scan.tab, "unknown": unknown }));
+}
+
+// ---------- overlay ----------
+
+/// Automatic tests (debug builds only) must not take focus or draw over whatever is on screen.
+fn testing() -> bool {
+    cfg!(debug_assertions) && std::env::var_os("STASH_SESSION_SHOT").is_some()
+}
+
+fn place_overlay(app: &AppHandle) {
+    let Some(w) = app.get_webview_window("overlay") else { return };
+    let core = app.state::<Core>();
+    let (corner, spot) = {
+        let l = core.live.lock().unwrap();
+        (l.saved.settings.overlay_corner.clone(), l.saved.settings.spot.clone())
+    };
+    let all = app.available_monitors().unwrap_or_default();
+    let m = spot
+        .and_then(|s| all.iter().find(|m| (m.position().x, m.position().y) == (s.screen.0, s.screen.1)))
+        .cloned()
+        .or_else(|| app.primary_monitor().ok().flatten());
+    let Some(m) = m else { return };
+    let f = m.scale_factor();
+    let (ww, wh) = ((OVERLAY_SIZE.0 * f) as i32, (OVERLAY_SIZE.1 * f) as i32);
+    let (p, s) = (m.position(), m.size());
+    let x = if corner.ends_with("center") { p.x + (s.width as i32 - ww) / 2 } else { p.x + s.width as i32 - ww };
+    let y = if corner.starts_with("top") { p.y } else { p.y + s.height as i32 - wh };
+    let x = if testing() { -20000 } else { x };
+    let _ = w.set_position(PhysicalPosition::new(x, y));
+    let _ = w.set_size(PhysicalSize::new(ww, wh));
+}
+
+fn set_overlay(app: &AppHandle, on: bool) {
+    change(app, |l| l.saved.settings.overlay_on = on);
+    if let Some(w) = app.get_webview_window("overlay") {
+        place_overlay(app);
+        let _ = if on { w.show().and_then(|_| w.set_always_on_top(true)) } else { w.hide() };
+    }
+}
+
+// ---------- hotkeys ----------
+
+fn parse_key(key: &str) -> Result<Shortcut, String> {
+    Shortcut::from_str(key).map_err(|_| format!("{key} can't be used as a hotkey"))
+}
+
+fn allowed(key: &str) -> Result<Shortcut, String> {
+    let s = parse_key(key)?;
+    if TAKEN.iter().any(|t| parse_key(t).is_ok_and(|t| t == s)) {
+        return Err(format!("{key} is used by Exiled Exchange 2"));
+    }
+    let function_key = format!("{:?}", s.key).strip_prefix('F').is_some_and(|n| n.parse::<u8>().is_ok());
+    if s.mods.is_empty() && !function_key {
+        return Err("Use an F key, or add Ctrl, Alt or Shift".into());
+    }
+    if s.key == Code::F4 && !s.mods.is_empty() {
+        return Err(format!("{key} is used by Windows"));
+    }
+    Ok(s)
+}
+
+fn register_all(app: &AppHandle) {
+    let (a, b) = {
+        let core = app.state::<Core>();
+        let l = core.live.lock().unwrap();
+        (l.saved.settings.scan_key.clone(), l.saved.settings.overlay_key.clone())
+    };
+    let _ = app.global_shortcut().unregister_all();
+    let errors = [a, b]
+        .into_iter()
+        .filter(|k| parse_key(k).and_then(|s| app.global_shortcut().register(s).map_err(|e| e.to_string())).is_err())
+        .collect();
+    change(app, |l| l.key_errors = errors);
+}
+
+fn on_key(app: &AppHandle, key: &Shortcut) {
+    let core = app.state::<Core>();
+    let (scan, overlay, on) = {
+        let l = core.live.lock().unwrap();
+        let s = &l.saved.settings;
+        (s.scan_key.clone(), s.overlay_key.clone(), s.overlay_on)
+    };
+    if parse_key(&scan).is_ok_and(|k| k == *key) {
+        pressed_scan(app);
+    } else if parse_key(&overlay).is_ok_and(|k| k == *key) {
+        set_overlay(app, !on);
+    }
+}
+
+// ---------- prices ----------
+
+fn apply_prices(app: &AppHandle) {
+    let core = app.state::<Core>();
+    let market = core.market.lock().unwrap();
+    let leagues = market.leagues();
+    let time = market.latest();
+    change(app, |l| {
+        let league = l.saved.settings.league.clone().filter(|x| leagues.contains(x)).or_else(|| leagues.first().cloned());
+        l.prices = market.prices(league.as_deref().unwrap_or_default());
+        l.leagues = leagues;
+        l.price_time = time;
+        // the session being played follows current prices; past ones keep theirs
+        for (k, v) in l.prices.clone() {
+            l.saved.session.prices.insert(k, v);
+        }
+    });
+}
+
+fn refresh_prices(app: &AppHandle) {
+    let core = app.state::<Core>();
+    let (league, held) = {
+        let l = core.live.lock().unwrap();
+        let held: Vec<String> = l.saved.stash.values().flat_map(|h| h.counts.keys().cloned()).collect();
+        (l.saved.settings.league.clone(), held)
+    };
+    let fixed = TABS.iter().flat_map(|t| &t.slots).filter_map(|s| s.code.as_deref());
+    let wanted: Vec<&str> = fixed.chain(held.iter().map(String::as_str)).collect();
+    let r = core.market.lock().unwrap().refresh(now_ms() / 1000, league.as_deref(), &wanted);
+    if r.is_ok() {
+        apply_prices(app);
+    }
+    change(app, |l| l.price_error = r.err());
+}
+
+// ---------- commands from the windows ----------
+
+#[tauri::command]
+fn get_state(app: AppHandle) -> Value {
+    view(&app.state::<Core>().live.lock().unwrap())
+}
+
+#[tauri::command]
+fn layout() -> Value {
+    TABS.iter()
+        .map(|t| {
+            let mut items: Vec<Value> =
+                t.slots.iter().filter_map(|s| Some(json!({ "code": s.code.as_ref()?, "name": s.name }))).collect();
+            if t.slots.iter().any(|s| s.code.is_none()) {
+                // anything can turn up in the free slots
+                let other = ITEMS.iter().flatten().filter(|i| t.slots.iter().all(|s| s.code.as_ref() != Some(&i.code)));
+                items.extend(other.map(|i| json!({ "code": i.code, "name": i.name, "guest": true })));
+            }
+            json!({ "id": t.id, "label": t.label, "items": items })
+        })
+        .collect()
+}
+
+#[tauri::command]
+fn past(app: AppHandle) -> Vec<Session> {
+    app.state::<Core>().live.lock().unwrap().saved.past.iter().rev().cloned().collect()
+}
+
+#[tauri::command]
+fn new_session(app: AppHandle) {
+    change(&app, |l| {
+        l.remember(if l.saved.session.finished() { "finish" } else { "restart" }, None, now_ms());
+        let old = std::mem::take(&mut l.saved.session);
+        l.saved.session.prices = l.prices.clone();
+        if old.finished() {
+            l.saved.past.push(old);
+        }
+    });
+}
+
+/// Only the latest session: continuing an older one could count the same loot twice.
+#[tauri::command]
+fn continue_session(app: AppHandle) {
+    change(&app, |l| {
+        if l.saved.session.finished() {
+            return;
+        }
+        let Some(mut s) = l.saved.past.pop() else { return };
+        l.undo.clear();
+        s.resume(std::mem::take(&mut l.saved.session), now_ms());
+        s.prices.extend(l.prices.clone());
+        l.saved.session = s;
+    });
+}
+
+#[tauri::command]
+fn correct(app: AppHandle, tab: String, code: String, which: Which, n: u32) {
+    change(&app, |l| {
+        let old = l.saved.session.tabs.get(&tab).and_then(|t| if which == Which::Start { t.start.get(&code) } else { t.now.get(&code) });
+        let same = old.is_some_and(|c| c.n == Some(n));
+        l.remember(if same { "confirm" } else { "change" }, Some(&code), now_ms());
+        l.saved.session.correct(&tab, &code, which, n);
+        l.saved.session.share(&mut l.saved.stash, &tab, &code);
+    });
+}
+
+/// Change a number on the stash page. Items added by hand live in their own tab.
+#[tauri::command]
+fn set_stash(app: AppHandle, tab: String, code: String, n: u32) {
+    let priced = change(&app, |l| {
+        let priced = l.prices.contains_key(&code);
+        let old = l.saved.stash.get(&tab).and_then(|h| h.counts.get(&code));
+        let kind = match old {
+            _ if tab == BY_HAND && n == 0 => "remove",
+            None => "add",
+            Some(c) if c.n == Some(n) => "confirm",
+            _ => "change",
+        };
+        l.remember(kind, Some(&code), now_ms());
+        let Saved { session, stash, .. } = &mut l.saved;
+        if tab != BY_HAND {
+            session.correct_stash(stash, &tab, &code, n);
+            return true;
+        }
+        let h = stash.entry(tab).or_insert(Held { at: 0, counts: Default::default() });
+        h.at = now_ms();
+        if n == 0 {
+            h.counts.remove(&code);
+        } else {
+            h.counts.insert(code, Count::new(Some(n)));
+        }
+        priced || n == 0
+    });
+    if !priced {
+        // rarely traded: look further back for a price
+        std::thread::spawn(move || refresh_prices(&app));
+    }
+}
+
+#[tauri::command]
+fn toggle(app: AppHandle, code: String) {
+    change(&app, |l| {
+        l.remember(if l.saved.session.excluded.contains(&code) { "count" } else { "leave" }, Some(&code), now_ms());
+        l.saved.session.toggle(&code);
+    });
+}
+
+#[tauri::command]
+fn undo(app: AppHandle) {
+    change(&app, Live::step_back);
+}
+
+#[tauri::command]
+fn set_key(app: AppHandle, which: String, key: String) -> Result<(), String> {
+    let new = allowed(&key)?;
+    let core = app.state::<Core>();
+    let (scan, overlay) = {
+        let l = core.live.lock().unwrap();
+        (l.saved.settings.scan_key.clone(), l.saved.settings.overlay_key.clone())
+    };
+    let (old, other) = if which == "scan" { (scan, overlay) } else { (overlay, scan) };
+    if parse_key(&other).is_ok_and(|k| k == new) {
+        return Err(format!("{key} is already used for the other hotkey"));
+    }
+    if parse_key(&old).is_ok_and(|k| k == new) {
+        return Ok(());
+    }
+    app.global_shortcut().register(new).map_err(|_| format!("{key} is already used by another program"))?;
+    if let Ok(o) = parse_key(&old) {
+        let _ = app.global_shortcut().unregister(o);
+    }
+    change(&app, |l| {
+        l.key_errors.retain(|k| *k != old);
+        if which == "scan" { l.saved.settings.scan_key = key } else { l.saved.settings.overlay_key = key }
+    });
+    Ok(())
+}
+
+#[tauri::command]
+fn set_league(app: AppHandle, league: String) {
+    change(&app, |l| {
+        l.undo.clear(); // it holds the other league's prices
+        l.saved.settings.league = Some(league);
+        l.saved.session.prices.clear();
+    });
+    std::thread::spawn(move || {
+        apply_prices(&app);
+        refresh_prices(&app); // may need older hours for a quiet league
+    });
+}
+
+#[tauri::command]
+fn set_corner(app: AppHandle, corner: String) {
+    change(&app, |l| l.saved.settings.overlay_corner = corner);
+    place_overlay(&app);
+}
+
+#[tauri::command]
+fn show_overlay(app: AppHandle, on: bool) {
+    set_overlay(&app, on);
+}
+
+#[tauri::command]
+fn setup(app: AppHandle, on: bool) {
+    *app.state::<Core>().shot.lock().unwrap() = None;
+    change(&app, |l| l.setup = on);
+}
+
+fn found(img: &RgbImage, place: &Place) -> Value {
+    let s = place.scale;
+    let read = reader::scan(img, place).ok();
+    let slots: Vec<Value> = read
+        .iter()
+        .flat_map(|r| &r.slots)
+        .filter(|r| r.state != Slot::Empty)
+        .map(|r| json!({ "x": r.rect.0, "y": r.rect.1, "size": r.rect.2, "text": r.text, "check": r.state == Slot::Check }))
+        .collect();
+    json!({
+        "box": [place.x - 8.0 * s, place.y - 8.0 * s, 660.0 * s, 862.0 * s],
+        "tab": read.as_ref().map(|r| r.label.clone()),
+        "slots": slots,
+    })
+}
+
+#[tauri::command(async)]
+fn get_shot(app: AppHandle) -> Option<Value> {
+    let core = app.state::<Core>();
+    let shot = core.shot.lock().unwrap();
+    let s = shot.as_ref()?;
+    let mut jpg = vec![];
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpg, 85).encode_image(&s.img).ok()?;
+    Some(json!({
+        "w": s.img.width(),
+        "h": s.img.height(),
+        "image": format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(jpg)),
+        "found": s.found.as_ref().map(|p| found(&s.img, p)),
+    }))
+}
+
+/// The user drew a box around the stash.
+#[tauri::command(async)]
+fn draw_box(app: AppHandle, x: f64, y: f64, w: f64, h: f64) -> Result<Value, String> {
+    let core = app.state::<Core>();
+    let mut shot = core.shot.lock().unwrap();
+    let s = shot.as_mut().ok_or("Take a picture first")?;
+    s.found = reader::snap_box(&s.img, (x, y, w, h)).map(|f| f.1);
+    match &s.found {
+        Some(p) => Ok(found(&s.img, p)),
+        None => Err("Couldn't find the stash in that box. Draw it around the whole stash window, from the STASH title down.".into()),
+    }
+}
+
+#[tauri::command]
+fn finish_setup(app: AppHandle) -> Result<(), String> {
+    let core = app.state::<Core>();
+    let shot = core.shot.lock().unwrap().take().ok_or("Take a picture first")?;
+    let place = shot.found.ok_or("Draw a box around the stash first")?;
+    change(&app, |l| {
+        l.saved.settings.spot = Some(Spot { screen: shot.screen, place });
+        l.setup = false;
+    });
+    place_overlay(&app);
+    Ok(())
+}
+
+/// Stands in for the scan key in automated tests, so they never send real key presses.
+#[cfg(debug_assertions)]
+#[tauri::command]
+fn test_press(app: AppHandle, key: String) {
+    on_key(&app, &parse_key(&key).unwrap());
+}
+#[cfg(not(debug_assertions))]
+#[tauri::command]
+fn test_press() {}
+
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.set_focus();
+            }
+        }))
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, key, event| {
+                    if event.state() == ShortcutState::Pressed {
+                        on_key(app, key);
+                    }
+                })
+                .build(),
+        )
+        .manage(Core::default())
+        .invoke_handler(tauri::generate_handler![
+            get_state, layout, past, new_session, continue_session, correct, set_stash, toggle, undo, set_key, set_league, set_corner, show_overlay, setup,
+            get_shot, draw_box, finish_setup, test_press
+        ])
+        .on_window_event(|w, e| {
+            if w.label() == "main" && matches!(e, WindowEvent::Destroyed) {
+                w.app_handle().exit(0);
+            }
+        })
+        .setup(|app| {
+            let h = app.handle().clone();
+            {
+                let core = h.state::<Core>();
+                let mut l = core.live.lock().unwrap();
+                l.saved = load(&h);
+                // sessions from before the stash page, or from an older version run in between
+                let Saved { session, past, stash, .. } = &mut l.saved;
+                past.iter().chain([&*session]).for_each(|s| s.update_stash(stash));
+                l.prices = l.saved.session.prices.clone();
+            }
+            // Click-through and never focused, so it can't get in the way of the game.
+            let w = WebviewWindowBuilder::new(app, "overlay", WebviewUrl::App("index.html".into()))
+                .title("Stash Session overlay")
+                .inner_size(OVERLAY_SIZE.0, OVERLAY_SIZE.1)
+                .decorations(false)
+                .transparent(true)
+                .shadow(false)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .resizable(false)
+                .focusable(false)
+                .focused(false)
+                .visible(false)
+                .build()?;
+            w.set_ignore_cursor_events(true)?;
+            place_overlay(&h);
+            if h.state::<Core>().live.lock().unwrap().saved.settings.overlay_on {
+                w.show()?;
+            }
+            register_all(&h);
+            std::thread::spawn(move || loop {
+                refresh_prices(&h);
+                // look again a few minutes into the next hour, sooner after an error
+                let failed = h.state::<Core>().live.lock().unwrap().price_error.is_some();
+                let to_next = 3600 - (now_ms() / 1000) % 3600 + 240;
+                std::thread::sleep(Duration::from_secs(if failed { 300 } else { to_next }));
+            });
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("error while running the app");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn undo_takes_back_one_thing_at_a_time() {
+        let mut l = Live::default();
+        l.saved.session.started = 5;
+        l.remember("leave", Some("div"), 1000);
+        l.saved.session.toggle("div");
+        l.remember("finish", None, 2000);
+        let old = std::mem::take(&mut l.saved.session);
+        l.saved.past.push(old);
+        l.step_back();
+        assert_eq!((l.saved.past.len(), l.saved.session.started), (0, 5));
+        assert!(l.saved.session.excluded.contains("div"));
+        l.step_back();
+        assert!(l.saved.session.excluded.is_empty());
+        l.step_back(); // nothing left
+        assert_eq!(l.saved.session.started, 5);
+    }
+
+    #[test]
+    fn both_numbers_of_a_row_are_one_step() {
+        let mut l = Live::default();
+        l.remember("change", Some("div"), 1000);
+        l.remember("change", Some("div"), 1020);
+        assert_eq!(l.undo.len(), 1);
+        l.remember("change", Some("ex"), 1040);
+        l.remember("change", Some("ex"), 9000);
+        assert_eq!(l.undo.len(), 3);
+    }
+}
