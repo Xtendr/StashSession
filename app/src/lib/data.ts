@@ -14,7 +14,7 @@ export type Session = {
   prices: Record<string, { div: number; at: number; old: boolean }>;
 };
 export type State = {
-  settings: { scanKey: string; overlayKey: string; overlayOn: boolean; overlayCorner: string; league: string | null };
+  settings: { scanKey: string; overlayKey: string; overlayOn: boolean; overlayCorner: string; league: string | null; withGame: boolean; askWithGame: boolean };
   ready: boolean;
   setup: boolean;
   session: Session;
@@ -31,8 +31,8 @@ export type State = {
 };
 /** A `guest` is an item from elsewhere that a slot for anything can hold. */
 export type Layout = { id: string; label: string; items: { code: string; name: string; guest?: boolean }[] }[];
-/** `tab` when it reports a scan, with the items in it that weren't recognised. */
-export type Notice = { kind: "ok" | "warn"; text: string; tab?: string; unknown?: number; at: number };
+/** `help` when Help has an answer. `tab` when it reports a scan, with the items in it that weren't recognised. */
+export type Notice = { kind: "ok" | "warn"; text: string; tab?: string; unknown?: number; help?: "stash"; at: number };
 
 /** One item to stand for each tab. */
 const FACES: Record<string, string> = {
@@ -45,7 +45,10 @@ const FACES: Record<string, string> = {
 };
 export const faceOf = (tab: string) => FACES[tab] ?? FACES.currency;
 
-export function useStore() {
+/** Someone who alt-tabs out of the game should still find what went wrong. */
+const PROBLEM = 5 * 60_000;
+
+export function useStore(main = false) {
   const [state, setState] = useState<State>();
   const [layout, setLayout] = useState<Layout>([]);
   const [notice, setNotice] = useState<Notice>();
@@ -56,7 +59,7 @@ export function useStore() {
       listen<Notice>("notice", (e) => {
         setNotice({ ...e.payload, at: Date.now() });
         clearTimeout(timer);
-        timer = window.setTimeout(() => setNotice(undefined), e.payload.kind === "warn" ? 9000 : 5000);
+        timer = window.setTimeout(() => setNotice(undefined), main && e.payload.help ? PROBLEM : e.payload.kind === "warn" ? 9000 : 5000);
       }),
     ];
     invoke<Layout>("layout").then(setLayout);
@@ -66,7 +69,7 @@ export function useStore() {
       offs.forEach((o) => o.then((f) => f()));
     };
   }, []);
-  return { state, layout, notice };
+  return { state, layout, notice, seen: () => setNotice(undefined) };
 }
 
 /** Items the latest scan changed. `turn` goes up with each such scan, so the highlight can play again. */
@@ -97,7 +100,8 @@ export type Row = {
   now: Count;
   gain: number | null;
   value: number | null;
-  old: boolean;
+  /** When an older price is from, in seconds. */
+  old?: number;
   check: boolean;
   excluded: boolean;
 };
@@ -149,7 +153,7 @@ export function summarise(s: Session, layout: Layout): Summary {
       const price = s.prices[code];
       const excluded = s.excluded.includes(code);
       if (check && !excluded) checks++;
-      rows.push({ tab: tab.id, code, name, start, now, gain, check, excluded, old: !!price?.old, value: gain === null || !price ? (gain === 0 ? 0 : null) : gain * price.div });
+      rows.push({ tab: tab.id, code, name, start, now, gain, check, excluded, old: price?.old ? price.at : undefined, value: gain === null || !price ? (gain === 0 ? 0 : null) : gain * price.div });
     }
     rows.sort((a, b) => Number(b.check) - Number(a.check) || (b.value ?? 0) - (a.value ?? 0));
     const value = rows.reduce((t, r) => t + (r.excluded ? 0 : (r.value ?? 0)), 0);
@@ -193,7 +197,7 @@ export function byDay(list: Session[], layout: Layout): Day[] {
   return [...days.values()];
 }
 
-export type Held = { code: string; name: string; tab: string; count: Count; each: number | null; value: number | null; old: boolean };
+export type Held = { code: string; name: string; tab: string; count: Count; each: number | null; value: number | null; old?: number };
 /** The stash "tab" for items you add yourself. */
 export const BY_HAND = "manual";
 /** What the scanned tabs are worth at the newest prices, which the session being played always has. */
@@ -218,7 +222,7 @@ export function worth(state: State, layout: Layout) {
       const each = prices[code]?.div ?? null;
       const v = c.n === null || each === null ? null : c.n * each;
       value += v ?? 0;
-      items.push({ code, name, tab: tab.id, count: c, each, value: v, old: !!prices[code]?.old });
+      items.push({ code, name, tab: tab.id, count: c, each, value: v, old: prices[code]?.old ? prices[code].at : undefined });
     }
     tabs.push({ id: tab.id, label: tab.label, value, at: held.at });
   }

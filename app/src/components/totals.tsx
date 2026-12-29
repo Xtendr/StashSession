@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ItemIcon } from "@/components/amount";
+import { Term, type TipText } from "@/components/tip";
 import type { Summary } from "@/lib/data";
 import { cn } from "@/lib/utils";
 
@@ -24,7 +25,7 @@ export function useCountUp(target: number, id: number) {
 }
 
 /** The gold panel: the one bright thing on a page. */
-export function Hero({ label, big, title, children }: { label?: string; big?: string; title?: React.ReactNode; children?: React.ReactNode }) {
+export function Hero({ label, big, title, children }: { label?: React.ReactNode; big?: string; title?: React.ReactNode; children?: React.ReactNode }) {
   return (
     <section className="hero mb-2.5 overflow-hidden rounded-[14px] px-5 pt-4.5 pb-4">
       <div className="flex min-h-23 items-center justify-between gap-4">
@@ -40,13 +41,13 @@ export function Hero({ label, big, title, children }: { label?: string; big?: st
   );
 }
 
-export type Stat = { value: string; label: string; title?: string };
+export type Stat = { value: string; label: string; tip?: TipText };
 export function Stats({ stats }: { stats: Stat[] }) {
   return (
     <dl className="mt-3.5 flex flex-wrap justify-between gap-x-3 gap-y-2 text-[13px] text-[#d3bf9b]">
       {stats.map((s) => (
-        <div key={s.label} className="flex flex-col-reverse" title={s.title}>
-          <dt>{s.label}</dt>
+        <div key={s.label} className="flex flex-col-reverse">
+          <dt>{s.tip ? <Term {...s.tip}>{s.label}</Term> : s.label}</dt>
           <dd className="text-base leading-tight font-semibold tracking-[-0.01em] text-gold-bright">{s.value}</dd>
         </div>
       ))}

@@ -1,5 +1,6 @@
 //! The Windows side: hotkeys, one screen picture per press, the overlay window and saved data.
 
+use crate::helper::{self, Helper};
 use crate::prices::{Market, Prices};
 use crate::reader::{self, Place, Scan, ScanError, State as Slot, ITEMS, TABS};
 use crate::session::{Count, Held, Session, Stash, Which};
@@ -35,6 +36,10 @@ struct Settings {
     overlay_corner: String,
     league: Option<String>,
     spot: Option<Spot>,
+    /// Open when the game starts.
+    with_game: bool,
+    /// The question about it was answered, here or in Settings.
+    with_game_asked: bool,
 }
 
 impl Default for Settings {
@@ -46,6 +51,8 @@ impl Default for Settings {
             overlay_corner: "top-right".into(),
             league: None,
             spot: None,
+            with_game: false,
+            with_game_asked: false,
         }
     }
 }
@@ -170,6 +177,8 @@ fn view(l: &Live) -> Value {
             "overlayOn": l.saved.settings.overlay_on,
             "overlayCorner": l.saved.settings.overlay_corner,
             "league": l.saved.settings.league.clone().or_else(|| l.leagues.first().cloned()),
+            "withGame": l.saved.settings.with_game,
+            "askWithGame": !l.saved.settings.with_game_asked,
         },
         "ready": l.saved.settings.spot.is_some(),
         "setup": l.setup,
@@ -258,7 +267,8 @@ fn pressed_scan(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
         if let Err(e) = do_scan(&app) {
-            notice(&app, "warn", &e);
+            // every way a scan can fail has the same answers in Help
+            tell(&app, json!({ "kind": "warn", "text": e, "help": "stash" }));
         }
         app.state::<Core>().busy.store(false, Ordering::SeqCst);
     });
@@ -597,6 +607,31 @@ fn show_overlay(app: AppHandle, on: bool) {
     set_overlay(&app, on);
 }
 
+fn helper(app: &AppHandle) -> Helper {
+    let c = app.config();
+    Helper { name: c.product_name.clone().unwrap_or_default(), id: c.identifier.clone() }
+}
+
+#[tauri::command(async)]
+fn set_with_game(app: AppHandle, on: bool) -> Result<(), String> {
+    if on {
+        helper(&app).turn_on()?;
+    } else {
+        helper(&app).turn_off();
+    }
+    change(&app, |l| {
+        l.saved.settings.with_game = on;
+        l.saved.settings.with_game_asked = true;
+    });
+    Ok(())
+}
+
+/// "Report a problem" in Help. Always this one address.
+#[tauri::command]
+fn report() {
+    helper::open_page("https://github.com/Xtendr/StashSession/issues/new");
+}
+
 #[tauri::command]
 fn setup(app: AppHandle, on: bool) {
     *app.state::<Core>().shot.lock().unwrap() = None;
@@ -671,8 +706,25 @@ fn test_press(app: AppHandle, key: String) {
 fn test_press() {}
 
 pub fn run() {
+    let mut context = tauri::generate_context!();
+    let asked = |what: &str| std::env::args().any(|a| a == what);
+    if asked(helper::HELPER) {
+        let c = context.config();
+        return Helper { name: c.product_name.clone().unwrap_or_default(), id: c.identifier.clone() }.run();
+    }
+    let with_game = asked(helper::WITH_GAME);
+    if with_game {
+        // shown further down, behind the game
+        for w in &mut context.config_mut().app.windows {
+            w.visible = false;
+            w.focus = false;
+        }
+    }
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if args.iter().any(|a| a == helper::WITH_GAME) {
+                return; // already open, and the game is starting: stay out of the way
+            }
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.unminimize();
                 let _ = w.set_focus();
@@ -689,7 +741,7 @@ pub fn run() {
         )
         .manage(Core::default())
         .invoke_handler(tauri::generate_handler![
-            get_state, layout, past, new_session, continue_session, correct, set_stash, toggle, undo, set_key, set_league, set_corner, show_overlay, setup,
+            get_state, layout, past, new_session, continue_session, correct, set_stash, toggle, undo, set_key, set_league, set_corner, show_overlay, set_with_game, report, setup,
             get_shot, draw_box, finish_setup, test_press
         ])
         .on_window_event(|w, e| {
@@ -697,8 +749,11 @@ pub fn run() {
                 w.app_handle().exit(0);
             }
         })
-        .setup(|app| {
+        .setup(move |app| {
             let h = app.handle().clone();
+            if let Some(w) = app.get_webview_window("main").filter(|_| with_game) {
+                helper::show_behind(w.hwnd()?.0);
+            }
             {
                 let core = h.state::<Core>();
                 let mut l = core.live.lock().unwrap();
@@ -728,16 +783,22 @@ pub fn run() {
                 w.show()?;
             }
             register_all(&h);
-            std::thread::spawn(move || loop {
-                refresh_prices(&h);
-                // look again a few minutes into the next hour, sooner after an error
-                let failed = h.state::<Core>().live.lock().unwrap().price_error.is_some();
-                let to_next = 3600 - (now_ms() / 1000) % 3600 + 240;
-                std::thread::sleep(Duration::from_secs(if failed { 300 } else { to_next }));
+            std::thread::spawn(move || {
+                let on = h.state::<Core>().live.lock().unwrap().saved.settings.with_game;
+                if on && !helper(&h).keep() {
+                    change(&h, |l| l.saved.settings.with_game = false);
+                }
+                loop {
+                    refresh_prices(&h);
+                    // look again a few minutes into the next hour, sooner after an error
+                    let failed = h.state::<Core>().live.lock().unwrap().price_error.is_some();
+                    let to_next = 3600 - (now_ms() / 1000) % 3600 + 240;
+                    std::thread::sleep(Duration::from_secs(if failed { 300 } else { to_next }));
+                }
             });
             Ok(())
         })
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running the app");
 }
 

@@ -4,8 +4,10 @@ import { useState } from "react";
 import { Amount, TabLines, Tile } from "@/components/amount";
 import { AppContext, Kbd, Shell, useApp, type Page } from "@/components/shell";
 import { Hero, Kept, Stats, Steps, useCountUp, type Stat } from "@/components/totals";
+import { Term, Tips } from "@/components/tip";
 import { Button } from "@/components/ui/button";
 import { clock, div, duration, faceOf, hasGains, summarise, useFresh, useStore, when } from "@/lib/data";
+import { HelpPage, type Topic } from "./help";
 import { ContinueButton, HistoryPage, usePast } from "./history";
 import { Checks, Groups } from "./lists";
 import { SettingsPage } from "./settings";
@@ -13,20 +15,22 @@ import { Setup, Welcome } from "./setup";
 import { StashPage } from "./stash";
 
 export function Main() {
-  const { state, layout, notice } = useStore();
+  const { state, layout, notice, seen } = useStore(true);
   const [page, setPage] = useState<Page>("session");
+  const [help, setHelp] = useState<{ topic?: Topic }>();
   const [guide, setGuide] = useState(false);
   if (!state || !layout.length) return null;
   const first = state.setup || !state.ready || guide;
   return (
-    <AppContext value={{ state, layout, notice, page: first ? undefined : page, go: setPage }}>
+    <Tips><AppContext value={{ state, layout, notice, page: first ? undefined : help ? "settings" : page, go: (p) => { setHelp(undefined); setPage(p); }, help: (topic) => { seen(); setHelp({ topic }); } }}>
       {state.setup ? <Setup />
         : first ? <Welcome onClose={state.ready ? () => setGuide(false) : undefined} />
+        : help ? <HelpPage key={help.topic} topic={help.topic} onBack={() => setHelp(undefined)} onGuide={() => setGuide(true)} />
         : page === "stash" ? <StashPage />
         : page === "history" ? <HistoryPage />
-        : page === "settings" ? <SettingsPage onGuide={() => setGuide(true)} />
+        : page === "settings" ? <SettingsPage onHelp={() => setHelp({})} />
         : hasGains(state.session) ? <Running /> : <Before />}
-    </AppContext>
+    </AppContext></Tips>
   );
 }
 
@@ -48,6 +52,7 @@ function Before() {
       <Hero label={all ? "Everything is saved" : "Before you play"} title={all ? "You can go play now" : <>Press <Kbd className="h-6.75 rounded-[7px] bg-black/35 px-2 text-[17px] text-gold-bright">{state.settings.scanKey}</Kbd> on each tab you want to track</>}>
         <Steps done={done} of={layout.length} />
       </Hero>
+      {state.settings.askWithGame && <AskWithGame />}
       {done === 0 && <LastSession />}
       <Checks s={s} fresh={fresh} />
       <section className="panel mb-2.5 p-1.25 min-[860px]:grid min-[860px]:grid-cols-2">
@@ -72,6 +77,23 @@ function Before() {
 
 const Dot = () => <span className="size-1.75 shrink-0 rounded-full bg-gain" />;
 
+/** Asked once. Settings has the same switch. */
+function AskWithGame() {
+  const { go } = useApp();
+  // if it can't be turned on, Settings says why
+  const answer = (on: boolean) => invoke("set_with_game", { on }).catch(() => go("settings"));
+  return (
+    <section className="panel mb-2.5 flex items-center gap-2.5 py-2.75 pr-3 pl-3.5 text-sm">
+      <div className="min-w-0 flex-1 leading-tight">
+        <p className="font-medium">Open with Path of Exile 2?</p>
+        <p className="mt-0.75 text-xs text-muted-foreground">The app is then ready when the game starts. You can change it in Settings.</p>
+      </div>
+      <Button variant="secondary" size="sm" onClick={() => answer(false)}>No thanks</Button>
+      <Button size="sm" onClick={() => answer(true)}>Turn on</Button>
+    </section>
+  );
+}
+
 /** On the start screen: carry on with the last session instead of starting a new one. */
 function LastSession() {
   const { layout } = useApp();
@@ -94,12 +116,11 @@ function Running() {
   const s = summarise(state.session, layout);
   const fresh = useFresh(state.session);
   const total = useCountUp(s.total, state.session.started);
-  const upTo = `Up to the last scan at ${clock(state.session.last)}`;
   const stats: Stat[] = [
     { value: div(s.gained), label: "gained" },
-    { value: div(s.spent), label: "spent" },
-    ...(s.perHour === null ? [] : [{ value: div(s.perHour), label: "per hour", title: upTo }]),
-    { value: duration(s.ms), label: "played", title: upTo },
+    { value: div(s.spent), label: "spent", tip: { title: "Spent", text: "What you used up since the start. It's already taken off your profit." } },
+    ...(s.perHour === null ? [] : [{ value: div(s.perHour), label: "per hour", tip: { title: "Profit per hour", text: `Your profit divided by the time from your first scan to your last one, at ${clock(state.session.last)}.` } }]),
+    { value: duration(s.ms), label: "played" },
   ];
   return (
     <Shell
@@ -108,7 +129,7 @@ function Running() {
       hint={<span className="flex items-center gap-1.75">Scan again <Kbd>{state.settings.scanKey}</Kbd></span>}
       actions={<Button size="sm" onClick={() => invoke("new_session")}>Finish session</Button>}
     >
-      <Hero label={s.checks ? "Divine profit, not final yet" : "Divine profit"} big={div(total)}>
+      <Hero label={s.checks ? <>Divine profit, <Term title="Not final yet" text={`${s.checks === 1 ? "1 number still needs" : `${s.checks} numbers still need`} checking. The profit can change when you answer ${s.checks === 1 ? "it" : "them"}.`}>not final yet</Term></> : "Divine profit"} big={div(total)}>
         <Kept s={s} className="mt-3.5" />
         <Stats stats={stats} />
       </Hero>

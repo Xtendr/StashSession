@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Check, ChevronDown, CornerDownLeft, List, Plus, Search, X } from "lucide-react";
 import { Dialog, DropdownMenu } from "radix-ui";
 import { useEffect, useRef, useState } from "react";
-import { Amount, ItemIcon, Tile } from "@/components/amount";
+import { Amount, ItemIcon, Tile, Worth } from "@/components/amount";
 import { CheckCount, CountEditor, question, useEditing } from "@/components/count-editor";
 import { Kbd, Shell, useApp } from "@/components/shell";
 import { Hero, Stats, useCountUp } from "@/components/totals";
@@ -13,6 +13,15 @@ import { cn } from "@/lib/utils";
 const SHOWN = 20;
 const matches = (name: string, find: string) => find.toLowerCase().split(/\s+/).every((w) => name.toLowerCase().includes(w));
 const put = (tab: string, code: string, n: number) => invoke("set_stash", { tab, code, n });
+
+/** Prices are from the end of an hour. The app looks for the next ones a few minutes after the next one ends. */
+function feed(time: number) {
+  const next = (time + 3600) * 1000;
+  return {
+    title: `Prices from ${clock(time * 1000)}`,
+    text: `Grinding Gear Games publishes prices once an hour.${next + 10 * 60_000 > Date.now() ? ` The next ones come shortly after ${clock(next)}.` : ""}`,
+  };
+}
 
 export function StashPage() {
   const { state, layout } = useApp();
@@ -65,7 +74,7 @@ export function StashPage() {
           stats={[
             { value: `${scanned.length} of ${layout.length}`, label: "tabs scanned" },
             ...(scanned.length ? [{ value: when(newest), label: "last scan" }] : []),
-            ...(state.priceTime ? [{ value: clock(state.priceTime * 1000), label: "prices from" }] : []),
+            ...(state.priceTime ? [{ value: clock(state.priceTime * 1000), label: "prices from", tip: feed(state.priceTime) }] : []),
           ]}
         />
       </Hero>
@@ -160,9 +169,7 @@ function StashRow({ i, exalted, editing }: { i: Held; exalted: number | null; ed
             <Button variant="secondary" size="xs" aria-label={`Edit ${i.name}`} onClick={() => setEdit(true)}>Edit</Button>
             {own && <Button variant="secondary" size="xs" aria-label={`Remove ${i.name}`} onClick={() => put(i.tab, i.code, 0)}>Remove</Button>}
           </div>
-          <span className="min-w-19.5 text-right" title={i.old ? "Few trades lately, so this is an older price" : undefined}>
-            {i.value === null ? <span className="text-[13px] font-normal text-muted-foreground">No price</span> : <Amount v={i.value} exalted={exalted} about={i.old} />}
-          </span>
+          <span className="min-w-19.5 text-right"><Worth v={i.value} exalted={exalted} old={i.old} /></span>
         </>
       )}
     </div>

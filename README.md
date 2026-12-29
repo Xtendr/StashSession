@@ -103,6 +103,16 @@ choose, and hides with a key.
   </tr>
 </table>
 
+### Ready when the game is
+
+![Settings with Open with Path of Exile 2 turned on, next to the Help page with the steps for when the key does nothing](docs/readme/ready.webp)
+
+Turn on **Open with Path of Exile 2** in Settings, and the app opens behind the game each time you start it. It's off
+until you turn it on.
+
+If something doesn't work, **Help** in Settings has the usual causes and the buttons that fix them. When a scan fails,
+**Get help** opens the right answer. Point at a word with a dotted line under it to see what it means.
+
 ## Getting started
 
 1. Download Stash Session from the [latest release](https://github.com/Xtendr/StashSession/releases/latest) and open it.
@@ -135,6 +145,8 @@ one such as Ctrl+Shift+S. On some laptops you need to hold Fn for the F keys.
   Pictures never leave your computer.
 - It doesn't read the game's memory, change its files or press anything in the game.
 - It only goes online to fetch prices.
+- If you turn on **Open with Path of Exile 2**, a small helper starts with Windows and checks if the game's window is
+  open. It has no window of its own and never goes online. Turning it off, or uninstalling, removes it.
 - Your sessions are saved in one file on your computer: `%APPDATA%\stash-session\data.json`.
   Both versions use the same file, and uninstalling keeps it unless you tick **Delete the application data**.
 
@@ -142,7 +154,8 @@ one such as Ctrl+Shift+S. On some laptops you need to hold Fn for the F keys.
 
 Prices come from the public hourly currency exchange data by Grinding Gear Games. The feed only has finished hours, so
 prices are always a little behind. A session keeps its own prices, so old results don't change later. Rarely traded
-items can have odd prices. If one looks wrong, leave the item out.
+items can have odd prices. A small clock marks an older price, for an item nobody traded in the last 3 hours. If one
+looks wrong, leave the item out.
 
 ## Build it yourself
 

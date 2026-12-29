@@ -1,8 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { ChevronRight, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Amount, Tile } from "@/components/amount";
+import { Amount, Tile, Worth } from "@/components/amount";
 import { CheckCount, CountEditor, question, useEditing } from "@/components/count-editor";
+import { Tip } from "@/components/tip";
 import { Button } from "@/components/ui/button";
 import type { Count, Fresh, Group, Row, Summary } from "@/lib/data";
 import { cn } from "@/lib/utils";
@@ -144,8 +145,8 @@ function ItemRow({ r, exalted, fresh, single, locked }: { r: Row; exalted: numbe
               {r.gain > 0 ? "+" : "−"}{Math.abs(r.gain).toLocaleString("en-US")}
             </span>
           )}
-          <span className={cn("relative min-w-19.5 text-right", r.excluded && "opacity-50")} title={r.old ? "Few trades lately, so this is an older price" : undefined}>
-            {r.gain === null || single ? null : r.value === null ? <span className="text-[13px] font-normal text-muted-foreground">No price</span> : <Amount v={r.value} exalted={exalted} about={r.old} />}
+          <span className={cn("relative min-w-19.5 text-right", r.excluded && "opacity-50")}>
+            {r.gain === null || single ? null : <Worth v={r.value} exalted={exalted} old={r.old} past={locked} />}
           </span>
         </>
       )}
@@ -157,14 +158,14 @@ function ItemRow({ r, exalted, fresh, single, locked }: { r: Row; exalted: numbe
 function Num({ c, which, name, locked, onEdit }: { c: Count; which: "start" | "now"; name: string; locked?: boolean; onEdit: () => void }) {
   const label = c.n === null ? "?" : `${c.rounded ? "≈" : ""}${c.n.toLocaleString("en-US")}`;
   if (locked) return <span className="px-1">{label}</span>;
-  return (
+  const button = (
     <button
       className={cn("rounded px-1 hover:bg-white/10 hover:text-foreground", c.check && "bg-warn/15 text-warn")}
-      title={c.rounded ? "The game rounds this number. Click to type the exact one." : undefined}
       aria-label={`${name}, ${which} ${label}. Correct it`}
       onClick={onEdit}
     >
       {label}
     </button>
   );
+  return c.rounded ? <Tip title="Rounded by the game" text="Click to type the exact number.">{button}</Tip> : button;
 }

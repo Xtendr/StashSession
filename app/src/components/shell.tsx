@@ -5,12 +5,13 @@ import { createContext, useContext, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { Layout, Notice, State } from "@/lib/data";
 import { cn } from "@/lib/utils";
+import type { Topic } from "@/help";
 
 export type Page = "session" | "stash" | "history" | "settings";
 const TABS = [["session", "Session", Activity], ["stash", "Stash", Package], ["history", "History", Clock], ["settings", "Settings", SlidersHorizontal]] as const;
 
 /** What every page needs. */
-export type App = { state: State; layout: Layout; notice?: Notice; page?: Page; go: (p: Page) => void };
+export type App = { state: State; layout: Layout; notice?: Notice; page?: Page; go: (p: Page) => void; help: (topic?: Topic) => void };
 export const AppContext = createContext<App>(null!);
 export const useApp = () => useContext(AppContext);
 
@@ -90,7 +91,7 @@ type ShellProps = {
 
 /** The frame around every page: tabs on top, one bar with status and actions at the bottom. */
 export function Shell({ children, lead, status, hint, actions, wide }: ShellProps) {
-  const { state, page, go, ...app } = useApp();
+  const { state, page, go, help, ...app } = useApp();
   const offer = useUndo();
   const undone = page && page !== "settings" ? offer : undefined;
   // whichever happened last: the scan message or what you just did
@@ -117,7 +118,7 @@ export function Shell({ children, lead, status, hint, actions, wide }: ShellProp
           </div>
           {!notice && undone ? (
             <Button variant="ghost" size="sm" className="gap-1.75 px-2" onClick={() => invoke("undo")}>Undo <Kbd>Ctrl Z</Kbd></Button>
-          ) : !notice && hint}
+          ) : notice?.help && page ? <Button variant="secondary" size="sm" onClick={() => help(notice.help)}>Get help</Button> : !notice && hint}
           {actions && <><span aria-hidden="true" className="h-4 w-px bg-white/12" />{actions}</>}
         </div>
         <p className="text-[11px] tracking-tight text-[#8b8b92] min-[460px]:tracking-normal">This product isn't affiliated with or endorsed by Grinding Gear Games in any way.</p>

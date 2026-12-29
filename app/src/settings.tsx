@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useState } from "react";
+import { Toggle } from "@/components/toggle";
 import { Shell, useApp } from "@/components/shell";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -11,20 +12,19 @@ const CORNERS = [
   ["bottom-center", "Bottom middle", "bottom-0 right-10"], ["bottom-right", "Bottom right", "right-0 bottom-0"],
 ] as const;
 
-export function SettingsPage({ onGuide }: { onGuide: () => void }) {
+export function SettingsPage({ onHelp }: { onHelp: () => void }) {
   const { state } = useApp();
   const [privacy, setPrivacy] = useState(false);
   const s = state.settings;
   return (
     <Shell status="Changes are saved right away">
+      <Section title="Help">
+        <Line label="Something not working?" hint="Also how profit and prices are worked out"><Button variant="secondary" size="sm" onClick={onHelp}>Open help</Button></Line>
+      </Section>
       <Section title="Keys"><Keys /></Section>
       <Section title="Overlay">
         <Line label="Overlay in the game">
-          <span className="flex rounded-lg bg-background p-0.5 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.09)]" role="group" aria-label="Overlay in the game">
-            {([[true, "On"], [false, "Off"]] as const).map(([on, label]) => (
-              <button key={label} aria-pressed={s.overlayOn === on} className={cn("h-6.5 rounded-md px-3 text-[13px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/80", s.overlayOn === on ? "bg-[#303033] text-foreground" : "text-muted-foreground hover:text-foreground")} onClick={() => invoke("show_overlay", { on })}>{label}</button>
-            ))}
-          </span>
+          <Toggle label="Overlay in the game" on={s.overlayOn} onChange={(on) => invoke("show_overlay", { on })} />
         </Line>
         <Line label="Position" hint={CORNERS.find((c) => c[0] === s.overlayCorner)?.[1]}>
           <span className="relative my-1 block h-14 w-29 overflow-hidden rounded-[7px] bg-background shadow-[inset_0_0_0_1px_rgb(255_255_255/0.15)]" role="group" aria-label="Overlay position">
@@ -39,6 +39,7 @@ export function SettingsPage({ onGuide }: { onGuide: () => void }) {
           </span>
         </Line>
       </Section>
+      <Section title="Start"><WithGame /></Section>
       <Section title="Prices">
         <Line label="League">
           {state.leagues.length ? (
@@ -56,7 +57,6 @@ export function SettingsPage({ onGuide }: { onGuide: () => void }) {
         <Line label="Stash position" hint="Do this again after changing resolution"><Button variant="secondary" size="sm" onClick={() => invoke("setup", { on: true })}>Set up again</Button></Line>
       </Section>
       <Section title="About">
-        <Line label="How it works" hint="The guide from the first start"><Button variant="secondary" size="sm" onClick={onGuide}>Open guide</Button></Line>
         <Line label="Privacy" hint="Pictures are thrown away after reading"><Button variant="secondary" size="sm" aria-expanded={privacy} onClick={() => setPrivacy(!privacy)}>{privacy ? "Show less" : "Read more"}</Button></Line>
         {privacy && <p className="px-2.25 pt-1 pb-2.5 text-[13px] leading-relaxed text-[#b9b9bf]">The app takes one picture of your screen each time you press {s.scanKey}, reads the stash numbers from it and then discards it. Nothing is sent anywhere. The only thing it downloads is the public price list from Grinding Gear Games.</p>}
         <Line label="Version"><span className="text-[13px] text-muted-foreground">{state.version}</span></Line>
@@ -74,7 +74,7 @@ export function Section({ title, children }: { title: string; children: React.Re
   );
 }
 
-function Line({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+export function Line({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
     <div className="flex min-h-11 items-center justify-between gap-3 pr-2 pl-2.25 text-sm font-medium">
       <div className="leading-tight">
@@ -83,6 +83,20 @@ function Line({ label, hint, children }: { label: string; hint?: string; childre
       </div>
       {children}
     </div>
+  );
+}
+
+/** Opening together with the game. */
+function WithGame() {
+  const on = useApp().state.settings.withGame;
+  const [error, setError] = useState<string>();
+  const set = (v: boolean) => invoke("set_with_game", { on: v }).then(() => setError(undefined), (m) => setError(String(m)));
+  return (
+    <>
+      <Line label="Open with Path of Exile 2" hint={on ? "Opens behind the game when the game starts" : "Off, so you open the app yourself"}><Toggle label="Open with Path of Exile 2" on={on} onChange={set} /></Line>
+      {error ? <p className="px-2.25 pt-1 pb-2.5 text-[13px] leading-snug text-warn">{error}</p>
+        : on && <p className="px-2.25 pt-1 pb-2.5 text-[13px] leading-relaxed text-[#b9b9bf]">A small helper starts with Windows and checks if the game is running. It has no window, doesn't read the game and never goes online. <b className="font-semibold text-foreground">Off</b> removes it.</p>}
+    </>
   );
 }
 

@@ -60,7 +60,7 @@ export function HistoryPage() {
           stats={[
             { value: String(top.sessions.length), label: top.sessions.length === 1 ? "session" : "sessions" },
             { value: duration(top.ms), label: "played" },
-            ...(top.perHour === null ? [] : [{ value: div(top.perHour), label: "per hour", title: "Sessions under 10 minutes aren't part of this" }]),
+            ...(top.perHour === null ? [] : [{ value: div(top.perHour), label: "per hour", tip: { title: "Profit per hour", text: "Sessions under 10 minutes aren't part of this." } }]),
             ...(top.sessions.length === 1 ? [] : [{ value: div(Math.max(...top.sessions.map((x) => x.sum.total))), label: "best session" }]),
           ]}
         />
