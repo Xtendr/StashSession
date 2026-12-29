@@ -18,6 +18,7 @@
   <a href="https://github.com/Xtendr/StashSession/releases"><img src="https://img.shields.io/github/downloads/Xtendr/StashSession/total?style=flat-square&label=downloads&color=C8913C" alt="Downloads"></a>
   <img src="https://img.shields.io/badge/platform-Windows-C8913C?style=flat-square" alt="Platform: Windows">
   <a href="https://tauri.app"><img src="https://img.shields.io/badge/built%20with-Tauri%202-C8913C?style=flat-square&logo=tauri&logoColor=white" alt="Built with Tauri 2"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-C8913C?style=flat-square" alt="License: GPL-3.0"></a>
 </p>
 
 <p align="center">
@@ -200,6 +201,12 @@ which slot.
 
 Found a bug, or a number it reads wrong? [Open an issue](https://github.com/Xtendr/StashSession/issues). A screenshot of
 the stash tab helps a lot.
+
+## License
+
+The code is under the [GNU General Public License v3.0](LICENSE). You can use, change and share it, and if you share a
+changed version, you have to share its code under the same license. Item art and the stash pictures aren't covered,
+because they belong to Grinding Gear Games.
 
 ## Credits
 

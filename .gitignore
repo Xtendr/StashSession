@@ -1,8 +1,9 @@
-# Only the app and its documentation are public. Everything else in this folder stays local.
+# Only the app, its documentation and the licence are public. Everything else in this folder stays local.
 /*
 !/.gitignore
 !/.gitattributes
 !/README.md
+!/LICENSE
 !/app
 !/docs
 /app/node_modules
