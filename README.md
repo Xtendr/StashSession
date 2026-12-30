@@ -1,16 +1,16 @@
 <p align="center">
-  <a href="https://github.com/Xtendr/StashSession/releases/latest"><img src="docs/readme/hero.webp" alt="Stash Session: a session profit of 28.79 Divine, 12.89 per hour and 2.06 per map, with the gain for every item"></a>
+  <a href="https://github.com/Xtendr/StashSession/releases/latest"><img src="docs/readme/hero.webp" alt="Stash Session, a PoE 2 currency tracker: a session profit of 28.79 Divine, 12.89 per hour and 2.06 per map, with the gain for every item"></a>
 </p>
 
-<h1 align="center">Stash Session</h1>
+<h1 align="center">Stash Session: PoE 2 currency tracker</h1>
 
 <p align="center">
   <b>Know what every Path of Exile 2 session earned.</b>
 </p>
 
 <p align="center">
-  A free Windows app that reads your special stash tabs before and after you play,<br>
-  and shows your profit in Divine, per item, per map and per hour.
+  A free currency and profit tracker for PoE 2 on Windows. It reads your stash tabs before and after you play,<br>
+  and shows what you made in Divine Orbs: per item, per map and per hour.
 </p>
 
 <p align="center">
@@ -25,6 +25,7 @@
   <a href="https://github.com/Xtendr/StashSession/releases/latest"><b>Download for Windows</b></a> &nbsp;·&nbsp;
   <a href="#features">Features</a> &nbsp;·&nbsp;
   <a href="#getting-started">Getting started</a> &nbsp;·&nbsp;
+  <a href="#questions">Questions</a> &nbsp;·&nbsp;
   <a href="#privacy">Privacy</a> &nbsp;·&nbsp;
   <a href="#build-it-yourself">Build it yourself</a>
 </p>
@@ -37,9 +38,13 @@
 
 ![Three steps: press F6 on each tab before you play, go play, and press F6 on the same tabs again to see your profit](docs/readme/how.webp)
 
+Farming maps, bosses or Expedition in Path of Exile 2, and want to know if it pays off? Stash Session tracks your
+currency for you. See your Divines per hour, compare your farming strategies, and follow your stash value through the
+league.
+
 ## Features
 
-### It reads the numbers for you
+### It scans your stash tabs for you
 
 ![A Currency stash tab in the game next to Stash Session, which lists the same items with the number it read under each one](docs/readme/read.webp)
 
@@ -61,14 +66,14 @@ It works with these six special tabs:
 
 Normal tabs, gear and maps can't be read.
 
-### See where the profit came from
+### See where your profit came from
 
 ![The Session page in a wide window: profit, what was gained and spent, the profit per hour and per map, and every item grouped by stash tab](docs/readme/wide.webp)
 
 Every item that changed is listed with its old count, its new count and what the difference is worth. The best tab comes
 first. What you spent is subtracted, so the total is what you really made.
 
-### See what your maps earn
+### Track your profit per map
 
 ![The Maps list with 14 maps at 2.06 Divine each, next to the Stash page with a line that shows how its worth grew](docs/readme/maps.webp)
 
@@ -76,9 +81,9 @@ Turn on **Count maps**, and the app shows your profit per map and lists every ma
 each. It only knows your profit when you scan, so profit per map is an average. Scan now and then while you play, and
 the list shows what each part of the session earned.
 
-The Stash page shows what your stash is worth, and how that changes from day to day.
+The Stash page shows your net worth in the scanned tabs, and how it changes from day to day.
 
-### An overlay in the game
+### A currency overlay in the game
 
 ![The overlay in two states: 3 of 6 tabs scanned before playing, and the profit right after a scan](docs/readme/overlay.webp)
 
@@ -91,7 +96,7 @@ choose, and hides with a key.
   <tr>
     <td width="50%" valign="top">
       <img src="docs/readme/stash.webp" alt="The Stash page: 170.6 Divine across six tabs, with a line that shows its worth over the league">
-      <p><b>What your stash is worth.</b> All scanned tabs together, with a line for the last week, month or
+      <p><b>Your stash value.</b> All scanned tabs together, with a line for the last week, month or
       league. Search every item below it, or look at one tab at a time.</p>
     </td>
     <td width="50%" valign="top">
@@ -162,6 +167,28 @@ one such as Ctrl+Shift+S. On some laptops you need to hold Fn for the F keys.
   open. It has no window of its own and never goes online. Turning it off, or uninstalling, removes it.
 - Your sessions are saved in one file on your computer: `%APPDATA%\stash-session\data.json`.
   Both versions use the same file, and uninstalling keeps it unless you tick **Delete the application data**.
+
+## Questions
+
+**How do I track Divines per hour in PoE 2?**
+Scan your stash tabs with F6, play, and scan them again. The app compares the two, uses current prices and shows your
+profit per hour. You don't need a spreadsheet.
+
+**Which stash tabs does it read?**
+Currency, Abyss, Essence, Expedition, Delirium and Ritual. You can add items from other tabs by hand.
+
+**Do I have to log in or connect my Path of Exile account?**
+No. The app reads the numbers from a picture of your screen, so there is no login and nothing to set up online.
+
+**Does it press anything in the game?**
+No. It takes a picture when you press the key, and it never clicks, types or changes anything in the game. It's a fan
+project, so Grinding Gear Games hasn't checked or approved it.
+
+**Does it work with Path of Exile 1?**
+No, only Path of Exile 2.
+
+**What does it cost?**
+Nothing. It's free and open source.
 
 ## About the prices
 
