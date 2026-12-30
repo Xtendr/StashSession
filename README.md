@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://github.com/Xtendr/StashSession/releases/latest"><img src="docs/readme/hero.webp" alt="Stash Session: a session profit of 28.79 Divine at 12.89 per hour, with the gain for every item"></a>
+  <a href="https://github.com/Xtendr/StashSession/releases/latest"><img src="docs/readme/hero.webp" alt="Stash Session: a session profit of 28.79 Divine, 12.89 per hour and 2.06 per map, with the gain for every item"></a>
 </p>
 
 <h1 align="center">Stash Session</h1>
@@ -10,7 +10,7 @@
 
 <p align="center">
   A free Windows app that reads your special stash tabs before and after you play,<br>
-  and shows your profit in Divine, item by item and per hour.
+  and shows your profit in Divine, per item, per map and per hour.
 </p>
 
 <p align="center">
@@ -63,16 +63,26 @@ Normal tabs, gear and maps can't be read.
 
 ### See where the profit came from
 
-![The Session page in a wide window: profit, what was gained and spent, the hourly rate, and every item grouped by stash tab](docs/readme/wide.webp)
+![The Session page in a wide window: profit, what was gained and spent, the profit per hour and per map, and every item grouped by stash tab](docs/readme/wide.webp)
 
 Every item that changed is listed with its old count, its new count and what the difference is worth. The best tab comes
 first. What you spent is subtracted, so the total is what you really made.
+
+### See what your maps earn
+
+![The Maps list with 14 maps at 2.06 Divine each, next to the Stash page with a line that shows how its worth grew](docs/readme/maps.webp)
+
+Turn on **Count maps**, and the app shows your profit per map and lists every map you ran, with the time you spent in
+each. It only knows your profit when you scan, so profit per map is an average. Scan now and then while you play, and
+the list shows what each part of the session earned.
+
+The Stash page shows what your stash is worth, and how that changes from day to day.
 
 ### An overlay in the game
 
 ![The overlay in two states: 3 of 6 tabs scanned before playing, and the profit right after a scan](docs/readme/overlay.webp)
 
-See your profit and your hourly rate without leaving the game. The overlay confirms each scan, sits in the corner you
+See your profit per hour and per map without leaving the game. The overlay confirms each scan, sits in the corner you
 choose, and hides with a key.
 
 ### And the rest
@@ -80,12 +90,12 @@ choose, and hides with a key.
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/readme/stash.webp" alt="The Stash page: 170.6 Divine across six tabs, with every item sorted by value">
-      <p><b>What your stash is worth.</b> All scanned tabs together, sorted by value. Search it, or look at one tab at a
-      time.</p>
+      <img src="docs/readme/stash.webp" alt="The Stash page: 170.6 Divine across six tabs, with a line that shows its worth over the league">
+      <p><b>What your stash is worth.</b> All scanned tabs together, with a line for the last week, month or
+      league. Search every item below it, or look at one tab at a time.</p>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/readme/history.webp" alt="The History page: two sessions in one day, with the profit for each stash tab">
+      <img src="docs/readme/history.webp" alt="The History page: two sessions and 21 maps in one day, with the profit for each stash tab">
       <p><b>Every session, day by day.</b> Look back at what each one earned, or continue the latest where you left
       off.</p>
     </td>
@@ -145,6 +155,8 @@ one such as Ctrl+Shift+S. On some laptops you need to hold Fn for the F keys.
 - The app takes one picture of your screen when you press the scan key, reads the numbers and throws the picture away.
   Pictures never leave your computer.
 - It doesn't read the game's memory, change its files or press anything in the game.
+- If you turn on **Count maps**, the app reads which areas you entered from the game's own log file. That file also holds
+  chat, which the app skips. Nothing from it leaves your computer.
 - It only goes online to fetch prices.
 - If you turn on **Open with Path of Exile 2**, a small helper starts with Windows and checks if the game's window is
   open. It has no window of its own and never goes online. Turning it off, or uninstalling, removes it.
@@ -173,7 +185,8 @@ npx tauri build --no-bundle
 The finished app is `app/src-tauri/target/release/stash-session.exe`. Leave out `--no-bundle` to get the installer too,
 in `app/src-tauri/target/release/bundle/nsis`.
 
-To run the tests, use `cargo test` in `app/src-tauri`. They check every number in six real stash pictures, at many sizes.
+To run the tests, use `cargo test` in `app/src-tauri` and `npm test` in `app`. They check every number in six real stash
+pictures, at many sizes, and how maps and profit are worked out.
 
 ## How it works
 
@@ -185,12 +198,15 @@ React.
   close, the number is marked for you to check.
 - **Knowing the items:** most slots always hold the same item. Slots that can hold anything are recognised by their
   picture.
+- **Counting maps:** the game's log file has a line for each area you enter. Going back into the same map counts once,
+  and the campaign, towns and hideouts don't count.
 
 ```
 app/src/                 interface (React, TypeScript, Tailwind)
-app/src-tauri/src/       Rust core: reading, sessions, prices, windows
+app/src-tauri/src/       Rust core: reading, sessions, maps, prices, windows
 app/src-tauri/assets/    slot layout, digit samples and item pictures
 app/src-tauri/tests/     six stash pictures and their right answers
+app/tests/               tests for maps and worth over time
 docs/readme/             the images in this README
 ```
 

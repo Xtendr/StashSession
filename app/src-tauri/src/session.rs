@@ -1,5 +1,6 @@
 //! Sessions: the first scan of a tab is its starting point, later scans move "now".
 
+use crate::maps::Run;
 use crate::prices::Prices;
 use crate::reader::{Scan, State};
 use serde::{Deserialize, Serialize};
@@ -53,6 +54,16 @@ pub struct TabScan {
     pub scans: u32,
     pub start: BTreeMap<String, Count>,
     pub now: BTreeMap<String, Count>,
+    /// Earlier scans between the first and the latest, to tell what each part of the session earned.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<Step>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Step {
+    pub at: u64,
+    /// Only the items whose number had changed since the start.
+    pub counts: BTreeMap<String, u32>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -65,6 +76,9 @@ pub struct Session {
     pub breaks: u64,
     pub tabs: BTreeMap<String, TabScan>,
     pub excluded: BTreeSet<String>,
+    /// Maps entered since the first scan, if you let the app count them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub maps: Vec<Run>,
     /// Prices used for this session, kept so past sessions don't change value.
     pub prices: Prices,
 }
@@ -107,6 +121,11 @@ impl Session {
         self.last = at;
         match self.tabs.get_mut(&scan.tab) {
             Some(t) => {
+                if t.scans > 1 {
+                    let old = |c: &String| t.start.get(c).and_then(|s| s.n);
+                    let counts = t.now.iter().filter(|(c, v)| v.n != old(c)).filter_map(|(c, v)| Some((c.clone(), v.n?))).collect();
+                    t.steps.push(Step { at: t.last_at, counts });
+                }
                 t.now = counts;
                 // not in any slot on one side means there were none
                 let none = Count::new(Some(0));
@@ -119,7 +138,7 @@ impl Session {
                 false
             }
             None => {
-                let t = TabScan { first_at: at, last_at: at, scans: 1, start: counts.clone(), now: counts };
+                let t = TabScan { first_at: at, last_at: at, scans: 1, start: counts.clone(), now: counts, steps: vec![] };
                 self.tabs.insert(scan.tab.clone(), t);
                 true
             }
@@ -163,6 +182,16 @@ impl Session {
                 stash.insert(id.clone(), Held { at: t.last_at, counts: t.now.clone() });
             }
         }
+    }
+
+    /// Takes over what the log says from `from` on. Anything older than the log knows about stays.
+    /// Returns true when something changed.
+    pub fn set_maps(&mut self, runs: Vec<Run>, from: u64) -> bool {
+        let mut all: Vec<Run> = self.maps.iter().filter(|r| r.at < from).cloned().collect();
+        all.extend(runs);
+        let new = all != self.maps;
+        self.maps = all;
+        new
     }
 
     pub fn toggle(&mut self, code: &str) {
@@ -223,6 +252,29 @@ mod tests {
         assert_eq!((n(&t.start, "div"), n(&t.now, "div")), (Some(3), Some(9)));
         assert_eq!((s.started, s.last), (1000, 3000));
         assert!(s.finished());
+    }
+
+    #[test]
+    fn remembers_the_scans_in_between() {
+        let mut s = Session::default();
+        s.add(&scan("currency", &[("div", Some(3)), ("ex", Some(9))]), 1000, None);
+        s.add(&scan("currency", &[("div", Some(5)), ("ex", Some(9))]), 2000, None);
+        assert!(s.tabs["currency"].steps.is_empty());
+        s.correct("currency", "div", Which::Now, 6);
+        s.add(&scan("currency", &[("div", Some(8)), ("ex", Some(1))]), 3000, None);
+        s.add(&scan("currency", &[("div", Some(3)), ("ex", Some(1))]), 4000, None);
+        let steps: Vec<_> = s.tabs["currency"].steps.iter().map(|x| (x.at, x.counts.clone())).collect();
+        let m = |v: &[(&str, u32)]| v.iter().map(|(c, n)| (c.to_string(), *n)).collect::<BTreeMap<_, _>>();
+        assert_eq!(steps, [(2000, m(&[("div", 6)])), (3000, m(&[("div", 8), ("ex", 1)]))]);
+    }
+
+    #[test]
+    fn maps_older_than_the_log_stay() {
+        let run = |at| Run { at, name: "Riverside".into(), ms: 5 };
+        let mut s = Session { maps: vec![run(10), run(20)], ..Session::default() };
+        assert!(s.set_maps(vec![run(30)], 15));
+        assert_eq!(s.maps, [run(10), run(30)]);
+        assert!(!s.set_maps(vec![run(30)], 15));
     }
 
     #[test]

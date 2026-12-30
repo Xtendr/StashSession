@@ -5,11 +5,13 @@ import { Amount, TabLines, Tile } from "@/components/amount";
 import { AppContext, Kbd, Shell, useApp, type Page } from "@/components/shell";
 import { Hero, Kept, Stats, Steps, useCountUp, type Stat } from "@/components/totals";
 import { Term, Tips } from "@/components/tip";
+import { Choice } from "@/components/toggle";
 import { Button } from "@/components/ui/button";
-import { clock, div, duration, faceOf, hasGains, summarise, useFresh, useStore, when } from "@/lib/data";
+import { clock, div, duration, faceOf, hasGains, mapCount, spent, summarise, useFresh, useStore, when } from "@/lib/data";
 import { HelpPage, type Topic } from "./help";
 import { ContinueButton, HistoryPage, usePast } from "./history";
 import { Checks, Groups } from "./lists";
+import { MapList } from "./map-list";
 import { SettingsPage } from "./settings";
 import { Setup, Welcome } from "./setup";
 import { StashPage } from "./stash";
@@ -52,7 +54,7 @@ function Before() {
       <Hero label={all ? "Everything is saved" : "Before you play"} title={all ? "You can go play now" : <>Press <Kbd className="h-6.75 rounded-[7px] bg-black/35 px-2 text-[17px] text-gold-bright">{state.settings.scanKey}</Kbd> on each tab you want to track</>}>
         <Steps done={done} of={layout.length} />
       </Hero>
-      {state.settings.askWithGame && <AskWithGame />}
+      <Ask />
       {done === 0 && <LastSession />}
       <Checks s={s} fresh={fresh} />
       <section className="panel mb-2.5 p-1.25 min-[860px]:grid min-[860px]:grid-cols-2">
@@ -77,16 +79,21 @@ function Before() {
 
 const Dot = () => <span className="size-1.75 shrink-0 rounded-full bg-gain" />;
 
-/** Asked once. Settings has the same switch. */
-function AskWithGame() {
-  const { go } = useApp();
+/** Asked once, one at a time. Settings has the same switches. */
+function Ask() {
+  const { state, go } = useApp();
+  const { askWithGame, askCountMaps } = state.settings;
+  if (!askWithGame && !askCountMaps) return null;
+  const [command, title, text] = askWithGame
+    ? ["set_with_game", "Open with Path of Exile 2?", "The app is then ready when the game starts. You can change it in Settings."]
+    : ["set_count_maps", "Count your maps?", "See your profit per map. The app reads which areas you enter from the game's log file."];
   // if it can't be turned on, Settings says why
-  const answer = (on: boolean) => invoke("set_with_game", { on }).catch(() => go("settings"));
+  const answer = (on: boolean) => invoke(command, { on }).catch(() => go("settings"));
   return (
     <section className="panel mb-2.5 flex items-center gap-2.5 py-2.75 pr-3 pl-3.5 text-sm">
       <div className="min-w-0 flex-1 leading-tight">
-        <p className="font-medium">Open with Path of Exile 2?</p>
-        <p className="mt-0.75 text-xs text-muted-foreground">The app is then ready when the game starts. You can change it in Settings.</p>
+        <p className="font-medium">{title}</p>
+        <p className="mt-0.75 text-xs text-muted-foreground">{text}</p>
       </div>
       <Button variant="secondary" size="sm" onClick={() => answer(false)}>No thanks</Button>
       <Button size="sm" onClick={() => answer(true)}>Turn on</Button>
@@ -116,10 +123,15 @@ function Running() {
   const s = summarise(state.session, layout);
   const fresh = useFresh(state.session);
   const total = useCountUp(s.total, state.session.started);
+  const [view, setView] = useState<"items" | "maps">("items");
+  const { maps } = s;
+  const both = state.settings.countMaps || maps.count > 0;
+  const showMaps = both && view === "maps";
   const stats: Stat[] = [
     { value: div(s.gained), label: "gained" },
     { value: div(s.spent), label: "spent", tip: { title: "Spent", text: "What you used up since the start. It's already taken off your profit." } },
     ...(s.perHour === null ? [] : [{ value: div(s.perHour), label: "per hour", tip: { title: "Profit per hour", text: `Your profit divided by the time from your first scan to your last one, at ${clock(state.session.last)}.` } }]),
+    ...(maps.perMap === null ? [] : [{ value: div(maps.perMap), label: "per map", tip: { title: mapCount(maps.count), text: `Your profit divided by the maps before your last scan. They took ${spent(Math.round(maps.ms / maps.count))} each on average.` } }]),
     { value: duration(s.ms), label: "played" },
   ];
   return (
@@ -134,8 +146,18 @@ function Running() {
         <Stats stats={stats} />
       </Hero>
       <Checks s={s} fresh={fresh} />
-      <Groups groups={s.groups} exalted={s.exalted} fresh={fresh} />
-      <TabLines s={s} running className="px-3 pt-3 text-[13px]" />
+      {both && (
+        <div className="mb-2.5 flex min-h-7.5 items-center justify-between gap-3">
+          <Choice label="What to list" value={view} onChange={setView} options={[["items", "Items"], ["maps", <>Maps <span className="ml-0.75 text-xs font-normal text-muted-foreground">{maps.count + maps.waiting.length}</span></>]]} />
+          {showMaps && maps.count > 0 && <span className="pr-2.25 text-right text-[13px] leading-tight text-muted-foreground">{duration(maps.ms)} in maps, {spent(maps.rest)} outside</span>}
+        </div>
+      )}
+      {showMaps ? <MapList maps={maps} exalted={s.exalted} /> : (
+        <>
+          <Groups groups={s.groups} exalted={s.exalted} fresh={fresh} />
+          <TabLines s={s} running className="px-3 pt-3 text-[13px]" />
+        </>
+      )}
     </Shell>
   );
 }

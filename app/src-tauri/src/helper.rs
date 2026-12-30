@@ -2,6 +2,7 @@
 //! no web page, nothing online. Every few seconds it asks Windows if the game's window exists.
 
 use std::os::windows::process::CommandExt;
+use std::path::PathBuf;
 use std::process::Command;
 use std::ptr::{null, null_mut};
 use std::time::Duration;
@@ -11,6 +12,9 @@ use windows_sys::Win32::System::Registry::{
 };
 use windows_sys::Win32::System::Threading::{
     CreateEventW, OpenEventW, SetEvent, WaitForSingleObject, CREATE_NO_WINDOW, EVENT_MODIFY_STATE,
+};
+use windows_sys::Win32::UI::Controls::Dialogs::{
+    GetOpenFileNameW, OFN_FILEMUSTEXIST, OFN_HIDEREADONLY, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST, OPENFILENAMEW,
 };
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -68,6 +72,25 @@ pub fn show_behind(w: HWND) {
 
 pub fn open_page(url: &str) {
     unsafe { ShellExecuteW(null_mut(), wide("open").as_ptr(), wide(url).as_ptr(), null(), null(), SW_SHOWNORMAL) };
+}
+
+/// The usual Windows dialog for choosing a file.
+pub fn pick_file(owner: HWND, title: &str, name: &str) -> Option<PathBuf> {
+    let (title, filter) = (wide(title), wide(&format!("{name}\0*{name}\0")));
+    let mut buf = [0u16; 1024];
+    let mut o: OPENFILENAMEW = unsafe { std::mem::zeroed() };
+    o.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
+    o.hwndOwner = owner;
+    o.lpstrTitle = title.as_ptr();
+    o.lpstrFilter = filter.as_ptr();
+    o.lpstrFile = buf.as_mut_ptr();
+    o.nMaxFile = buf.len() as u32;
+    o.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_HIDEREADONLY;
+    if unsafe { GetOpenFileNameW(&mut o) } == 0 {
+        return None;
+    }
+    let end = buf.iter().position(|c| *c == 0)?;
+    Some(PathBuf::from(String::from_utf16_lossy(&buf[..end])))
 }
 
 // ---------- the helper ----------
@@ -189,7 +212,7 @@ fn start(args: &[&str]) -> std::io::Result<()> {
 
 // ---------- registry, for this Windows user only ----------
 
-fn read(key: &str, name: &str) -> Option<String> {
+pub fn read(key: &str, name: &str) -> Option<String> {
     let mut buf = [0u16; 1024];
     let mut size = std::mem::size_of_val(&buf) as u32;
     let r = unsafe {

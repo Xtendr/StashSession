@@ -9,6 +9,7 @@ import { Hero, Stats, useCountUp } from "@/components/totals";
 import { Button } from "@/components/ui/button";
 import { BY_HAND, clock, div, faceOf, when, worth, type Held } from "@/lib/data";
 import { cn } from "@/lib/utils";
+import { WorthPanel } from "./worth-chart";
 
 const SHOWN = 20;
 const matches = (name: string, find: string) => find.toLowerCase().split(/\s+/).every((w) => name.toLowerCase().includes(w));
@@ -78,6 +79,7 @@ export function StashPage() {
           ]}
         />
       </Hero>
+      {w.exalted !== null && <WorthPanel saved={state.worth ?? []} total={w.total} />}
       {(older.length > 0 || w.missing.length > 0) && (
         <p className="mb-2.5 px-2.25 text-[13px] leading-relaxed text-muted-foreground">
           {older.length > 0 && <>Older scan: {older.map((t) => `${t.label} ${when(t.at)}`).join(", ")}. </>}

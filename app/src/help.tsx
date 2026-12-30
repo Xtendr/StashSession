@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Line, Section } from "./settings";
 
-export type Topic = "key" | "stash" | "number" | "price" | "sessions" | "hourly" | "feed";
+export type Topic = "key" | "stash" | "number" | "price" | "sessions" | "hourly" | "maps" | "feed";
 
 /** Answers, with the button that does something about it. `topic` is the one to open first. */
 export function HelpPage({ topic, onBack, onGuide }: { topic?: Topic; onBack: () => void; onGuide: () => void }) {
@@ -57,6 +57,10 @@ export function HelpPage({ topic, onBack, onGuide }: { topic?: Topic; onBack: ()
           <p>Finished too early? Click <b>Continue</b> in History. The break isn't counted as playing time.</p>
         </>)}
         {answer("hourly", "How profit per hour is worked out", <p>Your profit divided by the time from your first scan to your last one. It shows up after 10 minutes, because a shorter time says very little.</p>)}
+        {answer("maps", "How maps are counted", <>
+          <p>Turn on <b>Count maps</b> in Settings, and the app reads which areas you enter from the game's log file. Bosses, logbooks and trials count as a map too. The campaign doesn't.</p>
+          <p>Profit per map is your profit divided by the maps before your last scan. Scan now and then while you play, and the Maps list shows what each part earned.</p>
+        </>, settings("Open Settings"))}
         {answer("feed", "Where the prices come from", <>
           <p>Grinding Gear Games publishes what players traded, once an hour. The app uses the last 3 finished hours, so prices are always a little behind.</p>
           <p>A finished session keeps its prices, so old results don't change later.</p>

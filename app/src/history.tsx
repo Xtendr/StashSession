@@ -5,7 +5,7 @@ import { Amount, ItemIcon } from "@/components/amount";
 import { Shell, useApp } from "@/components/shell";
 import { Hero, Stats } from "@/components/totals";
 import { Button } from "@/components/ui/button";
-import { byDay, clock, div, duration, faceOf, hasGains, type Day, type Session, type Summary } from "@/lib/data";
+import { byDay, clock, div, duration, faceOf, hasGains, mapCount, spent, type Day, type Session, type Summary } from "@/lib/data";
 import { cn } from "@/lib/utils";
 import { Groups } from "./lists";
 
@@ -60,6 +60,7 @@ export function HistoryPage() {
           stats={[
             { value: String(top.sessions.length), label: top.sessions.length === 1 ? "session" : "sessions" },
             { value: duration(top.ms), label: "played" },
+            ...(top.maps ? [{ value: String(top.maps), label: top.maps === 1 ? "map" : "maps" }] : []),
             ...(top.perHour === null ? [] : [{ value: div(top.perHour), label: "per hour", tip: { title: "Profit per hour", text: "Sessions under 10 minutes aren't part of this." } }]),
             ...(top.sessions.length === 1 ? [] : [{ value: div(Math.max(...top.sessions.map((x) => x.sum.total))), label: "best session" }]),
           ]}
@@ -95,13 +96,14 @@ function SessionRow({ session, sum, now, open, onToggle, action }: RowProps) {
         <span className="pointer-events-none grid w-8.5 place-items-center text-muted-foreground"><ChevronRight className={cn("size-3.5 transition-transform", open && "rotate-90")} /></span>
         <span className="pointer-events-none min-w-0 flex-1 leading-tight">
           <span className="block">{clock(session.started)}{now && <span className="ml-2 font-normal text-gain">Running now</span>}</span>
-          <span className="mt-0.5 block text-xs font-normal text-muted-foreground">{duration(sum.ms)}{sum.perHour !== null && `, ${div(sum.perHour)} per hour`}</span>
+          <span className="mt-0.5 block text-xs font-normal text-muted-foreground">{duration(sum.ms)}{sum.perHour !== null && `, ${div(sum.perHour)} per hour`}{sum.maps.count > 0 && `, ${mapCount(sum.maps.count)}`}</span>
         </span>
         {action && <span className="relative">{action}</span>}
         <Amount v={sum.total} exalted={null} className="pointer-events-none min-w-19.5 text-right" />
       </div>
       {open && (
         <div className="pt-1 pb-2">
+          {sum.maps.perMap !== null && <p className="pb-1 pl-12.75 text-[13px] text-muted-foreground">{div(sum.maps.perMap)} per map, {spent(sum.maps.ms)} in maps</p>}
           {!groups.length ? <p className="py-1 pl-12.75 text-[13px] text-muted-foreground">Nothing changed in this session</p>
             : all ? <Groups groups={groups} exalted={sum.exalted} locked />
             : groups.map((g) => (

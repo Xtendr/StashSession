@@ -2,7 +2,7 @@ import { Check, TriangleAlert } from "lucide-react";
 import { Amount, ItemIcon } from "@/components/amount";
 import { Kbd } from "@/components/shell";
 import { Kept, useCountUp } from "@/components/totals";
-import { div, duration, faceOf, hasGains, summarise, useStore, type Layout, type Session } from "@/lib/data";
+import { div, duration, faceOf, mapCount, hasGains, summarise, useStore, type Layout, type Session } from "@/lib/data";
 import { cn } from "@/lib/utils";
 
 export function Overlay() {
@@ -39,6 +39,7 @@ export function Overlay() {
             </div>
             <Kept s={s} className="mt-2.75 h-1.25" />
             {!notice && !s.checks && <p className={cn(line, "justify-between")}><span>{div(s.gained)} gained</span><span>{div(s.spent)} spent</span></p>}
+            {!notice && !s.checks && s.maps.perMap !== null && <p className="mt-1 flex justify-between"><span>{mapCount(s.maps.count)}</span><span>{div(s.maps.perMap)} per map</span></p>}
           </>
         )}
         {scan ? (

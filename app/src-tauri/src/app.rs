@@ -1,14 +1,17 @@
 //! The Windows side: hotkeys, one screen picture per press, the overlay window and saved data.
 
 use crate::helper::{self, Helper};
-use crate::prices::{Market, Prices};
+use crate::maps::{self, Log};
+use crate::prices::{Market, Prices, EXALTED};
 use crate::reader::{self, Place, Scan, ScanError, State as Slot, ITEMS, TABS};
 use crate::session::{Count, Held, Session, Stash, Which};
+use crate::time::day;
 use base64::Engine;
 use image::RgbImage;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::path::PathBuf;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
@@ -40,6 +43,11 @@ struct Settings {
     with_game: bool,
     /// The question about it was answered, here or in Settings.
     with_game_asked: bool,
+    /// Read the game's log to count maps.
+    count_maps: bool,
+    count_maps_asked: bool,
+    /// The log, if you had to point it out yourself.
+    log_file: Option<PathBuf>,
 }
 
 impl Default for Settings {
@@ -53,6 +61,9 @@ impl Default for Settings {
             spot: None,
             with_game: false,
             with_game_asked: false,
+            count_maps: false,
+            count_maps_asked: false,
+            log_file: None,
         }
     }
 }
@@ -67,6 +78,46 @@ struct Saved {
     session: Session,
     past: Vec<Session>,
     stash: Stash,
+    /// What the stash was worth at the end of each day with a scan, for each league.
+    worth: BTreeMap<String, Vec<Day>>,
+    /// The league at the last start with prices, so it's known without them too.
+    last_league: Option<String>,
+    /// Counts from before this belong to another league.
+    league_since: u64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+struct Day {
+    at: u64,
+    div: f64,
+}
+
+impl Saved {
+    /// A new league, by your choice or because it just started: what was scanned before isn't from there.
+    fn now_in(&mut self, league: Option<String>, now: u64) {
+        if league.is_some() && league != self.last_league {
+            if self.last_league.is_some() {
+                self.league_since = now;
+            }
+            self.last_league = league;
+        }
+    }
+
+    /// Keeps today's worth up to date, once something was scanned today.
+    fn mark_worth(&mut self, league: Option<&str>, now: u64) {
+        let (Some(league), true) = (league, self.session.prices.contains_key(EXALTED)) else { return };
+        let today = day(now);
+        if !self.stash.values().any(|h| h.at > self.league_since && day(h.at) == today) {
+            return;
+        }
+        let counts = self.stash.values().flat_map(|h| &h.counts);
+        let div = counts.filter_map(|(code, c)| Some(c.n? as f64 * self.session.prices.get(code)?.div)).sum();
+        let days = self.worth.entry(league.into()).or_default();
+        if days.last().is_some_and(|d| day(d.at) == today) {
+            days.pop();
+        }
+        days.push(Day { at: now, div });
+    }
 }
 
 #[derive(Default)]
@@ -78,6 +129,8 @@ struct Live {
     price_error: Option<String>,
     key_errors: Vec<String>,
     setup: bool,
+    /// The game's log, if it was found.
+    log_file: Option<PathBuf>,
     /// Emptied by a scan: stepping back past one would lose it.
     undo: Vec<Undo>,
 }
@@ -93,6 +146,10 @@ struct Undo {
 }
 
 impl Live {
+    fn league(&self) -> Option<String> {
+        self.saved.settings.league.clone().or_else(|| self.leagues.first().cloned()).or_else(|| self.saved.last_league.clone())
+    }
+
     /// Call before changing anything the user might want back.
     fn remember(&mut self, kind: &'static str, code: Option<&str>, at: u64) {
         // both numbers of a row are saved together: one step back
@@ -130,6 +187,8 @@ struct Core {
     live: Mutex<Live>,
     market: Mutex<Market>,
     shot: Mutex<Option<Shot>>,
+    /// The log being followed, and the session start it was opened for.
+    log: Mutex<Option<(Log, u64)>>,
     busy: AtomicBool,
     peek: AtomicU64,
 }
@@ -176,14 +235,17 @@ fn view(l: &Live) -> Value {
             "overlayKey": l.saved.settings.overlay_key,
             "overlayOn": l.saved.settings.overlay_on,
             "overlayCorner": l.saved.settings.overlay_corner,
-            "league": l.saved.settings.league.clone().or_else(|| l.leagues.first().cloned()),
+            "league": l.league(),
             "withGame": l.saved.settings.with_game,
             "askWithGame": !l.saved.settings.with_game_asked,
+            "countMaps": l.saved.settings.count_maps,
+            "askCountMaps": !l.saved.settings.count_maps_asked && l.log_file.is_some(),
         },
         "ready": l.saved.settings.spot.is_some(),
         "setup": l.setup,
         "session": l.saved.session,
         "stash": l.saved.stash,
+        "worth": l.league().and_then(|x| l.saved.worth.get(&x)),
         "leagues": l.leagues,
         "priceTime": l.price_time,
         "priceError": l.price_error,
@@ -199,6 +261,9 @@ fn change<R>(app: &AppHandle, f: impl FnOnce(&mut Live) -> R) -> R {
     let core = app.state::<Core>();
     let mut l = core.live.lock().unwrap();
     let r = f(&mut l);
+    let league = l.league();
+    l.saved.now_in(league.clone(), now_ms());
+    l.saved.mark_worth(league.as_deref(), now_ms());
     save(app, &l.saved);
     let v = view(&l);
     drop(l);
@@ -301,6 +366,8 @@ fn do_scan(app: &AppHandle) -> Result<(), String> {
 }
 
 fn record(app: &AppHandle, scan: &Scan) {
+    // the maps played up to this scan, before it's counted
+    sync_maps(app);
     let unknown = scan.slots.iter().filter(|s| s.code.is_empty()).count();
     let (first, unsure) = change(app, |l| {
         l.undo.clear();
@@ -445,6 +512,74 @@ fn refresh_prices(app: &AppHandle) {
     change(app, |l| l.price_error = r.err());
 }
 
+// ---------- maps ----------
+
+/// Brings the session's maps up to date with the game's log. Does nothing unless you turned it on.
+fn sync_maps(app: &AppHandle) {
+    let core = app.state::<Core>();
+    let mut log = core.log.lock().unwrap();
+    let (on, started, file) = {
+        let l = core.live.lock().unwrap();
+        (l.saved.settings.count_maps, l.saved.session.started, l.log_file.clone())
+    };
+    if !on || started == 0 {
+        *log = None;
+        return;
+    }
+    let Some(file) = file else { return };
+    let going = match log.as_mut() {
+        // opened for a later start: a session was continued
+        Some((l, asked)) if l.path() == file && (l.from <= started || *asked == started) => l.follow().is_ok(),
+        _ => {
+            *log = Log::open(&file, started).ok().map(|l| (l, started));
+            log.is_some()
+        }
+    };
+    let Some((l, _)) = log.as_ref().filter(|_| going) else { return };
+    let (runs, from) = (l.runs(started), l.from);
+    let new = {
+        let mut live = core.live.lock().unwrap();
+        live.saved.session.started == started && live.saved.session.set_maps(runs, from)
+    };
+    if new {
+        change(app, |_| ());
+    }
+}
+
+fn find_log(settings: &Settings) -> Option<PathBuf> {
+    settings.log_file.clone().filter(|f| f.is_file()).or_else(maps::find)
+}
+
+#[tauri::command(async)]
+fn set_count_maps(app: AppHandle, on: bool) -> Result<(), String> {
+    let settings = app.state::<Core>().live.lock().unwrap().saved.settings.clone();
+    let file = find_log(&settings);
+    if on && file.is_none() {
+        return Err("The game's log file wasn't found. Choose it yourself: it's called Client.txt and lies in the game's logs folder.".into());
+    }
+    change(&app, |l| {
+        l.log_file = file;
+        l.saved.settings.count_maps = on;
+        l.saved.settings.count_maps_asked = true;
+    });
+    sync_maps(&app);
+    Ok(())
+}
+
+/// For a game installed somewhere unusual.
+#[tauri::command(async)]
+fn choose_log(app: AppHandle) -> Result<(), String> {
+    let owner = app.get_webview_window("main").and_then(|w| w.hwnd().ok()).map_or(std::ptr::null_mut(), |h| h.0);
+    let Some(file) = helper::pick_file(owner, "Choose Client.txt in the game's logs folder", "Client.txt") else { return Ok(()) };
+    let name = file.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
+    let file = file.with_file_name("Client.txt");
+    if !["client.txt", "latestclient.txt"].contains(&name.as_str()) || !Path::is_file(&file) {
+        return Err("That isn't the game's log file. It's called Client.txt.".into());
+    }
+    change(&app, |l| l.saved.settings.log_file = Some(file));
+    set_count_maps(app, true)
+}
+
 // ---------- commands from the windows ----------
 
 #[tauri::command]
@@ -475,6 +610,7 @@ fn past(app: AppHandle) -> Vec<Session> {
 
 #[tauri::command]
 fn new_session(app: AppHandle) {
+    sync_maps(&app);
     change(&app, |l| {
         l.remember(if l.saved.session.finished() { "finish" } else { "restart" }, None, now_ms());
         let old = std::mem::take(&mut l.saved.session);
@@ -498,6 +634,7 @@ fn continue_session(app: AppHandle) {
         s.prices.extend(l.prices.clone());
         l.saved.session = s;
     });
+    sync_maps(&app);
 }
 
 #[tauri::command]
@@ -741,7 +878,7 @@ pub fn run() {
         )
         .manage(Core::default())
         .invoke_handler(tauri::generate_handler![
-            get_state, layout, past, new_session, continue_session, correct, set_stash, toggle, undo, set_key, set_league, set_corner, show_overlay, set_with_game, report, setup,
+            get_state, layout, past, new_session, continue_session, correct, set_stash, toggle, undo, set_key, set_league, set_corner, show_overlay, set_with_game, set_count_maps, choose_log, report, setup,
             get_shot, draw_box, finish_setup, test_press
         ])
         .on_window_event(|w, e| {
@@ -762,6 +899,7 @@ pub fn run() {
                 let Saved { session, past, stash, .. } = &mut l.saved;
                 past.iter().chain([&*session]).for_each(|s| s.update_stash(stash));
                 l.prices = l.saved.session.prices.clone();
+                l.log_file = find_log(&l.saved.settings);
             }
             // Click-through and never focused, so it can't get in the way of the game.
             let w = WebviewWindowBuilder::new(app, "overlay", WebviewUrl::App("index.html".into()))
@@ -783,6 +921,11 @@ pub fn run() {
                 w.show()?;
             }
             register_all(&h);
+            let follow = h.clone();
+            std::thread::spawn(move || loop {
+                sync_maps(&follow);
+                std::thread::sleep(Duration::from_secs(3));
+            });
             std::thread::spawn(move || {
                 let on = h.state::<Core>().live.lock().unwrap().saved.settings.with_game;
                 if on && !helper(&h).keep() {
@@ -822,6 +965,35 @@ mod tests {
         assert!(l.saved.session.excluded.is_empty());
         l.step_back(); // nothing left
         assert_eq!(l.saved.session.started, 5);
+    }
+
+    #[test]
+    fn worth_has_one_number_for_each_day_with_a_scan() {
+        use crate::prices::Price;
+        const HOUR: u64 = 3_600_000;
+        let noon = crate::time::from_local([2026, 12, 28, 12, 0, 0]).unwrap();
+        let price = |div| Price { div, at: 0, old: false };
+        let mut s = Saved::default();
+        let scan = |s: &mut Saved, at, n| s.stash.insert("currency".into(), Held { at, counts: [("div".to_string(), Count::new(Some(n))), ("odd".into(), Count::new(None))].into() });
+        scan(&mut s, noon, 5);
+        s.mark_worth(Some("A"), noon);
+        assert!(s.worth.is_empty()); // no prices yet
+        s.session.prices = [("div".into(), price(1.0)), (EXALTED.into(), price(0.01))].into();
+        s.mark_worth(Some("A"), noon);
+        scan(&mut s, noon + HOUR, 8);
+        s.mark_worth(Some("A"), noon + HOUR);
+        s.mark_worth(Some("A"), noon + 24 * HOUR); // the next day, nothing scanned yet
+        assert_eq!(s.worth["A"], [Day { at: noon + HOUR, div: 8.0 }]);
+        scan(&mut s, noon + 25 * HOUR, 9);
+        s.mark_worth(Some("A"), noon + 25 * HOUR);
+        assert_eq!(s.worth["A"].len(), 2);
+        // another league: these counts aren't from there
+        s.now_in(Some("A".into()), noon);
+        assert_eq!(s.league_since, 0);
+        s.now_in(None, noon); // prices didn't load
+        s.now_in(Some("B".into()), noon + 26 * HOUR);
+        s.mark_worth(Some("B"), noon + 26 * HOUR);
+        assert!(!s.worth.contains_key("B"));
     }
 
     #[test]

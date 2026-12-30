@@ -1,9 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useRef, useState } from "react";
+import { mapsOf, type Maps, type Run } from "./maps";
+import type { Day as WorthDay } from "./worth";
 
 export type Count = { n: number | null; check: boolean; rounded: boolean; read?: number };
-export type TabScan = { first_at: number; last_at: number; scans: number; start: Record<string, Count>; now: Record<string, Count> };
+export type TabScan = { first_at: number; last_at: number; scans: number; start: Record<string, Count>; now: Record<string, Count>; steps?: { at: number; counts: Record<string, number> }[] };
 export type Session = {
   started: number;
   last: number;
@@ -12,14 +14,17 @@ export type Session = {
   tabs: Record<string, TabScan>;
   excluded: string[];
   prices: Record<string, { div: number; at: number; old: boolean }>;
+  maps?: Run[];
 };
 export type State = {
-  settings: { scanKey: string; overlayKey: string; overlayOn: boolean; overlayCorner: string; league: string | null; withGame: boolean; askWithGame: boolean };
+  settings: { scanKey: string; overlayKey: string; overlayOn: boolean; overlayCorner: string; league: string | null; withGame: boolean; askWithGame: boolean; countMaps: boolean; askCountMaps: boolean };
   ready: boolean;
   setup: boolean;
   session: Session;
   /** Latest scan of each tab, whichever session it was in. */
   stash: Record<string, { at: number; counts: Record<string, Count> }>;
+  /** What the stash was worth at the end of each day with a scan, in this league. */
+  worth: WorthDay[] | null;
   leagues: string[];
   priceTime: number | null;
   priceError: string | null;
@@ -115,6 +120,7 @@ export type Summary = {
   checks: number;
   perHour: number | null;
   ms: number;
+  maps: Maps;
   /** Tabs with something to show: a gain, a loss or a number to check. */
   groups: Group[];
   unchanged: string[];
@@ -166,14 +172,15 @@ export function summarise(s: Session, layout: Layout): Summary {
   const counted = groups.flatMap((g) => g.rows).filter((r) => !r.excluded && r.value);
   const gained = counted.reduce((t, r) => t + Math.max(r.value!, 0), 0);
   const ms = s.last - s.started - s.breaks;
-  return { total, gained, spent: gained - total, checks: groups.reduce((t, g) => t + g.checks, 0), ms, groups, unchanged, startOnly, unscanned, exalted: s.prices[EXALTED]?.div ?? null, perHour: rate(total, ms) };
+  const maps = mapsOf(s, Object.fromEntries(layout.map((t) => [t.id, t.items.map((i) => i.code)])), total);
+  return { total, maps, gained, spent: gained - total, checks: groups.reduce((t, g) => t + g.checks, 0), ms, groups, unchanged, startOnly, unscanned, exalted: s.prices[EXALTED]?.div ?? null, perHour: rate(total, ms) };
 }
 const rate = (total: number, ms: number) => (ms >= RATE_AFTER ? total / (ms / 3_600_000) : null);
 
 /** Has it been compared at least once? */
 export const hasGains = (s: Session) => Object.values(s.tabs).some((t) => t.scans > 1);
 
-export type Day = { key: string; date: Date; sessions: { session: Session; sum: Summary }[]; total: number; ms: number; perHour: number | null };
+export type Day = { key: string; date: Date; sessions: { session: Session; sum: Summary }[]; total: number; ms: number; maps: number; perHour: number | null };
 
 /** Sessions by the day they started, in the order given. Each one keeps its own prices. */
 export function byDay(list: Session[], layout: Layout): Day[] {
@@ -181,11 +188,12 @@ export function byDay(list: Session[], layout: Layout): Day[] {
   for (const session of list) {
     const date = new Date(session.started);
     const key = date.toDateString();
-    const day = days.get(key) ?? { key, date, sessions: [], total: 0, ms: 0, perHour: null };
+    const day = days.get(key) ?? { key, date, sessions: [], total: 0, ms: 0, maps: 0, perHour: null };
     const sum = summarise(session, layout);
     day.sessions.push({ session, sum });
     day.total += sum.total;
     day.ms += sum.ms;
+    day.maps += sum.maps.count;
     days.set(key, day);
   }
   // a minute-long session says nothing about a rate, here either
@@ -254,6 +262,9 @@ export function duration(ms: number) {
   if (m < 1) return "Under a minute";
   return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
 }
+/** The same in the middle of a sentence. */
+export const spent = (ms: number) => (ms < 60_000 ? "under a minute" : duration(ms));
+export const mapCount = (n: number) => (n === 1 ? "1 map" : `${n} maps`);
 export const clock = (t: number) => new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 /** Time today, day and time otherwise. */
 export function when(t: number) {

@@ -39,6 +39,7 @@ export function SettingsPage({ onHelp }: { onHelp: () => void }) {
           </span>
         </Line>
       </Section>
+      <Section title="Maps"><CountMaps /></Section>
       <Section title="Start"><WithGame /></Section>
       <Section title="Prices">
         <Line label="League">
@@ -58,7 +59,7 @@ export function SettingsPage({ onHelp }: { onHelp: () => void }) {
       </Section>
       <Section title="About">
         <Line label="Privacy" hint="Pictures are thrown away after reading"><Button variant="secondary" size="sm" aria-expanded={privacy} onClick={() => setPrivacy(!privacy)}>{privacy ? "Show less" : "Read more"}</Button></Line>
-        {privacy && <p className="px-2.25 pt-1 pb-2.5 text-[13px] leading-relaxed text-[#b9b9bf]">The app takes one picture of your screen each time you press {s.scanKey}, reads the stash numbers from it and then discards it. Nothing is sent anywhere. The only thing it downloads is the public price list from Grinding Gear Games.</p>}
+        {privacy && <p className="px-2.25 pt-1 pb-2.5 text-[13px] leading-relaxed text-[#b9b9bf]">The app takes one picture of your screen each time you press {s.scanKey}, reads the stash numbers from it and then discards it. {s.countMaps && "It also reads the areas you entered from the game's log file. "}Nothing is sent anywhere. The only thing it downloads is the public price list from Grinding Gear Games.</p>}
         <Line label="Version"><span className="text-[13px] text-muted-foreground">{state.version}</span></Line>
       </Section>
     </Shell>
@@ -96,6 +97,20 @@ function WithGame() {
       <Line label="Open with Path of Exile 2" hint={on ? "Opens behind the game when the game starts" : "Off, so you open the app yourself"}><Toggle label="Open with Path of Exile 2" on={on} onChange={set} /></Line>
       {error ? <p className="px-2.25 pt-1 pb-2.5 text-[13px] leading-snug text-warn">{error}</p>
         : on && <p className="px-2.25 pt-1 pb-2.5 text-[13px] leading-relaxed text-[#b9b9bf]">A small helper starts with Windows and checks if the game is running. It has no window, doesn't read the game and never goes online. <b className="font-semibold text-foreground">Off</b> removes it.</p>}
+    </>
+  );
+}
+
+/** Counting maps with the game's log. */
+function CountMaps() {
+  const on = useApp().state.settings.countMaps;
+  const [error, setError] = useState<string>();
+  const run = (what: Promise<unknown>) => what.then(() => setError(undefined), (m) => setError(String(m)));
+  return (
+    <>
+      <Line label="Count maps" hint={on ? "Shows profit per map and time in maps" : "Off, so profit per map isn't shown"}><Toggle label="Count maps" on={on} onChange={(v) => run(invoke("set_count_maps", { on: v }))} /></Line>
+      {error ? <div className="space-y-2.5 px-2.25 pt-1 pb-2.5"><p className="text-[13px] leading-snug text-warn">{error}</p><Button variant="secondary" size="sm" onClick={() => run(invoke("choose_log"))}>Choose file</Button></div>
+        : on && <p className="px-2.25 pt-1 pb-2.5 text-[13px] leading-relaxed text-[#b9b9bf]">The game writes each area you enter to a log file. The app only uses those lines. The file also holds chat, which the app skips, and nothing leaves your computer.</p>}
     </>
   );
 }
