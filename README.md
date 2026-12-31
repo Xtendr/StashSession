@@ -98,7 +98,7 @@ If you buy your maps, turn on **I buy my maps** in Settings, and the price comes
 
 ### A currency overlay in the game
 
-![The overlay in two states: 3 of 6 tabs scanned before playing, and the profit right after a scan](docs/readme/overlay.webp)
+![The overlay in three states: 3 of 6 tabs scanned before playing, the profit right after a scan, and a reminder that asks if you were away](docs/readme/overlay.webp)
 
 See your profit per hour and per map without leaving the game. The overlay confirms each scan, sits in the corner you
 choose, and hides with a key.
