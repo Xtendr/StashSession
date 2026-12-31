@@ -11,7 +11,7 @@ export type Page = "session" | "stash" | "history" | "settings";
 const TABS = [["session", "Session", Activity], ["stash", "Stash", Package], ["history", "History", Clock], ["settings", "Settings", SlidersHorizontal]] as const;
 
 /** What every page needs. */
-export type App = { state: State; layout: Layout; notice?: Notice; page?: Page; go: (p: Page) => void; help: (topic?: Topic) => void };
+export type App = { state: State; layout: Layout; notice?: Notice; page?: Page; go: (p: Page) => void; /** History with this league's averages, or only what you farmed. */ details: (id?: string) => void; help: (topic?: Topic) => void };
 export const AppContext = createContext<App>(null!);
 export const useApp = () => useContext(AppContext);
 

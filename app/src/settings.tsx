@@ -5,12 +5,37 @@ import { Shell, useApp } from "@/components/shell";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { when } from "@/lib/data";
+import { readCost } from "@/lib/league";
 import { cn } from "@/lib/utils";
 
 const CORNERS = [
   ["top-center", "Top middle", "top-0 right-10"], ["top-right", "Top right", "top-0 right-0"],
   ["bottom-center", "Bottom middle", "bottom-0 right-10"], ["bottom-right", "Bottom right", "right-0 bottom-0"],
 ] as const;
+
+/** What a map costs you, taken off for each one. */
+function BuyMaps() {
+  const { buyMaps, mapCost } = useApp().state.settings;
+  const [text, setText] = useState(mapCost ? String(mapCost) : "");
+  const cost = readCost(text);
+  const save = () => { if (cost !== null && cost !== mapCost) invoke("set_map_cost", { on: true, cost }); };
+  return (
+    <>
+      <Line label="I buy my maps" hint={buyMaps ? "Taken off your profit for each map" : "Off, so maps cost you nothing"}><Toggle label="I buy my maps" on={buyMaps} onChange={(on) => invoke("set_map_cost", { on, cost: cost ?? mapCost })} /></Line>
+      {buyMaps && (
+        <>
+          <Line label="What you pay per map" hint={cost === null ? "Use a number, like 0.25" : "Waystone and tablets together"}>
+            <span className="flex items-center gap-2 text-xs font-normal text-muted-foreground">
+              <input inputMode="decimal" aria-label="What you pay per map, in Divine" aria-invalid={cost === null} placeholder="0" maxLength={9} className="h-7 w-18 rounded-[7px] bg-background px-2 text-center text-sm font-semibold text-foreground shadow-[inset_0_0_0_1px_rgb(255_255_255/0.15)] outline-none placeholder:font-normal focus:shadow-[inset_0_0_0_1.5px_var(--gold)] aria-invalid:shadow-[inset_0_0_0_1.5px_var(--warn)]" value={text} onChange={(e) => setText(e.target.value)} onBlur={save} onKeyDown={(e) => { if (e.key === "Enter") save(); }} />
+              div
+            </span>
+          </Line>
+          <p className="px-2.25 pt-1 pb-2 text-[13px] leading-relaxed text-pretty text-[#b9b9bf]">Leave out maps you buy during a session with currency from a scanned tab. That is already taken off. Finished sessions don't change.</p>
+        </>
+      )}
+    </>
+  );
+}
 
 export function SettingsPage({ onHelp }: { onHelp: () => void }) {
   const { state } = useApp();
@@ -109,6 +134,7 @@ function CountMaps() {
   return (
     <>
       <Line label="Count maps" hint={on ? "Shows profit per map and time in maps" : "Off, so profit per map isn't shown"}><Toggle label="Count maps" on={on} onChange={(v) => run(invoke("set_count_maps", { on: v }))} /></Line>
+      {on && !error && <BuyMaps />}
       {error ? <div className="space-y-2.5 px-2.25 pt-1 pb-2.5"><p className="text-[13px] leading-snug text-warn">{error}</p><Button variant="secondary" size="sm" onClick={() => run(invoke("choose_log"))}>Choose file</Button></div>
         : on && <p className="px-2.25 pt-1 pb-2.5 text-[13px] leading-relaxed text-[#b9b9bf]">The game writes each area you enter to a log file. The app only uses those lines. The file also holds chat, which the app skips, and nothing leaves your computer.</p>}
     </>

@@ -3,17 +3,20 @@ import { ChevronRight } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Amount, ItemIcon } from "@/components/amount";
 import { Shell, useApp } from "@/components/shell";
+import { Choice } from "@/components/toggle";
 import { Hero, Stats } from "@/components/totals";
 import { Button } from "@/components/ui/button";
 import { byDay, clock, div, duration, faceOf, hasGains, mapCount, spent, type Day, type Session, type Summary } from "@/lib/data";
 import { cn } from "@/lib/utils";
+import { FarmPast, useLeague } from "./farming";
+import { League } from "./league";
 import { Groups } from "./lists";
 
 /** Finished sessions, newest first. */
 export function usePast() {
   const { state } = useApp();
   const [list, setList] = useState<Session[]>();
-  useEffect(() => void invoke<Session[]>("past").then(setList), [state.pastCount]);
+  useEffect(() => void invoke<Session[]>("past").then(setList), [state.pastCount, state.pastTurn]);
   return list;
 }
 
@@ -25,10 +28,14 @@ export function ContinueButton({ onDone }: { onDone?: () => void }) {
   return <Button variant="secondary" size="xs" onClick={() => invoke("continue_session").then(onDone)}>Continue</Button>;
 }
 
-export function HistoryPage() {
+/** `detail` when it's opened from the Session page. */
+export function HistoryPage({ detail }: { detail?: { id?: string } }) {
   const { state, layout, go } = useApp();
   const past = usePast();
   const [open, setOpen] = useState<number>();
+  const [view, setView] = useState<"days" | "league">(detail ? "league" : "days");
+  const [farm, setFarm] = useState(detail?.id);
+  const league = useLeague();
   const running = hasGains(state.session);
   const status = "Saved on this computer only";
   if (!past) return <Shell status={status}>{null}</Shell>;
@@ -53,8 +60,15 @@ export function HistoryPage() {
       action={!running && session === past[0] && <ContinueButton onDone={() => go("session")} />}
     />
   ));
+  const choice = (
+    <div className="mb-2.5 flex min-h-7.5 items-center justify-between gap-3">
+      <Choice label="What to show" value={view} onChange={setView} options={[["days", "Days"], ["league", "This league"]]} />
+    </div>
+  );
+  if (view === "league") return <Shell key={farm ?? "all"} status={running ? "This session is added when you finish it" : status}>{league && <League list={league} id={farm} onPick={setFarm} choice={choice} />}</Shell>;
   return (
     <Shell status={status}>
+      {choice}
       <Hero label={dayName(top.date)} big={div(top.total)}>
         <Stats
           stats={[
@@ -95,7 +109,7 @@ function SessionRow({ session, sum, now, open, onToggle, action }: RowProps) {
         <button className="absolute inset-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring/80" aria-expanded={open} aria-label={`Session at ${clock(session.started)}`} onClick={onToggle} />
         <span className="pointer-events-none grid w-8.5 place-items-center text-muted-foreground"><ChevronRight className={cn("size-3.5 transition-transform", open && "rotate-90")} /></span>
         <span className="pointer-events-none min-w-0 flex-1 leading-tight">
-          <span className="block">{clock(session.started)}{now && <span className="ml-2 font-normal text-gain">Running now</span>}</span>
+          <span className="block truncate">{clock(session.started)}{session.strategy && <span className="ml-2 font-normal text-muted-foreground">{session.strategy.name}</span>}{now && <span className="ml-2 font-normal text-gain">Running now</span>}</span>
           <span className="mt-0.5 block text-xs font-normal text-muted-foreground">{duration(sum.ms)}{sum.perHour !== null && `, ${div(sum.perHour)} per hour`}{sum.maps.count > 0 && `, ${mapCount(sum.maps.count)}`}</span>
         </span>
         {action && <span className="relative">{action}</span>}
@@ -103,6 +117,7 @@ function SessionRow({ session, sum, now, open, onToggle, action }: RowProps) {
       </div>
       {open && (
         <div className="pt-1 pb-2">
+          <FarmPast session={session} />
           {sum.maps.perMap !== null && <p className="pb-1 pl-12.75 text-[13px] text-muted-foreground">{div(sum.maps.perMap)} per map, {spent(sum.maps.ms)} in maps</p>}
           {!groups.length ? <p className="py-1 pl-12.75 text-[13px] text-muted-foreground">Nothing changed in this session</p>
             : all ? <Groups groups={groups} exalted={sum.exalted} locked />

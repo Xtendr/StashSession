@@ -5,6 +5,7 @@ use crate::maps::{self, Log};
 use crate::prices::{Market, Prices, EXALTED};
 use crate::reader::{self, Place, Scan, ScanError, State as Slot, ITEMS, TABS};
 use crate::session::{Count, Held, Session, Stash, Which};
+use crate::strategy::{Strategies, Strategy};
 use crate::time::day;
 use base64::Engine;
 use image::RgbImage;
@@ -48,6 +49,16 @@ struct Settings {
     count_maps_asked: bool,
     /// The log, if you had to point it out yourself.
     log_file: Option<PathBuf>,
+    /// What you pay is taken off your profit for each map.
+    buy_maps: bool,
+    /// In Divine.
+    map_cost: f64,
+}
+
+impl Settings {
+    fn cost(&self) -> f64 {
+        if self.buy_maps { self.map_cost } else { 0.0 }
+    }
 }
 
 impl Default for Settings {
@@ -64,6 +75,8 @@ impl Default for Settings {
             count_maps: false,
             count_maps_asked: false,
             log_file: None,
+            buy_maps: false,
+            map_cost: 0.0,
         }
     }
 }
@@ -77,6 +90,7 @@ struct Saved {
     settings: Settings,
     session: Session,
     past: Vec<Session>,
+    strategies: Strategies,
     stash: Stash,
     /// What the stash was worth at the end of each day with a scan, for each league.
     worth: BTreeMap<String, Vec<Day>>,
@@ -133,6 +147,8 @@ struct Live {
     log_file: Option<PathBuf>,
     /// Emptied by a scan: stepping back past one would lose it.
     undo: Vec<Undo>,
+    /// Goes up when a past session changes, so History loads them again.
+    past_turn: u32,
 }
 
 /// How things were before something you did, so it can be taken back.
@@ -165,9 +181,14 @@ impl Live {
 
     fn step_back(&mut self) {
         let Some(u) = self.undo.pop() else { return };
-        self.saved.past.truncate(u.past);
+        let gone = self.saved.past.split_off(u.past.min(self.saved.past.len()));
+        let now = std::mem::replace(&mut self.saved.session, u.session);
         self.saved.stash = u.stash;
-        self.saved.session = u.session;
+        // what you farm and pay isn't part of a step, so a choice made since then stays
+        if let Some(same) = gone.into_iter().chain([now]).find(|s| s.started == self.saved.session.started) {
+            self.saved.session.strategy = same.strategy;
+            self.saved.session.map_cost = same.map_cost;
+        }
         self.saved.session.prices.extend(self.prices.clone());
         // the one before it had its moment on screen already
         if let Some(u) = self.undo.last_mut() {
@@ -239,18 +260,23 @@ fn view(l: &Live) -> Value {
             "withGame": l.saved.settings.with_game,
             "askWithGame": !l.saved.settings.with_game_asked,
             "countMaps": l.saved.settings.count_maps,
+            "buyMaps": l.saved.settings.buy_maps,
+            "mapCost": l.saved.settings.map_cost,
             "askCountMaps": !l.saved.settings.count_maps_asked && l.log_file.is_some(),
         },
         "ready": l.saved.settings.spot.is_some(),
         "setup": l.setup,
         "session": l.saved.session,
         "stash": l.saved.stash,
+        "strategies": l.saved.strategies,
+        "leagueSince": l.saved.league_since,
         "worth": l.league().and_then(|x| l.saved.worth.get(&x)),
         "leagues": l.leagues,
         "priceTime": l.price_time,
         "priceError": l.price_error,
         "keyErrors": l.key_errors,
         "pastCount": l.saved.past.len(),
+        "pastTurn": l.past_turn,
         "undo": l.undo.last().map(|u| json!({ "kind": u.kind, "code": u.code, "at": u.at })),
         "version": env!("CARGO_PKG_VERSION"),
     })
@@ -373,6 +399,7 @@ fn record(app: &AppHandle, scan: &Scan) {
         l.undo.clear();
         let before = l.saved.stash.get(&scan.tab).map(|h| &h.counts);
         let first = l.saved.session.add(scan, now_ms(), before);
+        l.saved.session.league = l.league();
         let unsure = l.saved.session.tabs[&scan.tab].now.values().filter(|c| c.check).count();
         l.saved.session.update_stash(&mut l.saved.stash);
         let p = l.prices.clone();
@@ -615,6 +642,9 @@ fn new_session(app: AppHandle) {
         l.remember(if l.saved.session.finished() { "finish" } else { "restart" }, None, now_ms());
         let old = std::mem::take(&mut l.saved.session);
         l.saved.session.prices = l.prices.clone();
+        l.saved.session.map_cost = l.saved.settings.cost();
+        // most likely the same again
+        l.saved.session.strategy = old.strategy.as_ref().and_then(|s| l.saved.strategies.get(&s.id));
         if old.finished() {
             l.saved.past.push(old);
         }
@@ -689,6 +719,66 @@ fn toggle(app: AppHandle, code: String) {
     });
 }
 
+/// What was farmed in the session being played, or in the past one that began at `started`. No id for nothing.
+#[tauri::command]
+fn set_strategy(app: AppHandle, started: Option<u64>, id: Option<String>) {
+    change(&app, |l| {
+        let Saved { session, past, strategies, .. } = &mut l.saved;
+        let s = match started {
+            Some(at) if at != session.started => past.iter_mut().find(|s| s.started == at),
+            _ => Some(session),
+        };
+        if let Some(s) = s {
+            s.strategy = id.and_then(|id| strategies.get(&id));
+        }
+        l.past_turn += 1;
+    });
+}
+
+/// A new one has no id yet. A new name goes for finished sessions too.
+#[tauri::command]
+fn save_strategy(app: AppHandle, mut strategy: Strategy) -> Result<String, String> {
+    if strategy.id.is_empty() {
+        strategy.id = format!("own-{}", now_ms());
+    }
+    let id = strategy.id.clone();
+    change(&app, |l| {
+        l.saved.strategies.put(strategy)?;
+        let Saved { session, past, strategies, .. } = &mut l.saved;
+        for s in past.iter_mut().chain([session]).filter_map(|s| s.strategy.as_mut()) {
+            if let Some(new) = strategies.get(&id).filter(|_| s.id == id) {
+                *s = new;
+            }
+        }
+        l.past_turn += 1;
+        Ok(id)
+    })
+}
+
+#[tauri::command]
+fn remove_strategy(app: AppHandle, id: String) {
+    change(&app, |l| {
+        l.saved.strategies.0.retain(|s| s.id != id);
+        if l.saved.session.strategy.as_ref().is_some_and(|s| s.id == id) {
+            l.saved.session.strategy = None;
+        }
+    });
+}
+
+/// Counts for the session being played and later ones, not for finished ones.
+#[tauri::command]
+fn set_map_cost(app: AppHandle, on: bool, cost: f64) -> Result<(), String> {
+    if !cost.is_finite() || !(0.0..=100_000.0).contains(&cost) {
+        return Err("The cost has to be a number".into());
+    }
+    change(&app, |l| {
+        l.saved.settings.buy_maps = on;
+        l.saved.settings.map_cost = cost;
+        l.saved.session.map_cost = l.saved.settings.cost();
+    });
+    Ok(())
+}
+
 #[tauri::command]
 fn undo(app: AppHandle) {
     change(&app, Live::step_back);
@@ -724,8 +814,9 @@ fn set_key(app: AppHandle, which: String, key: String) -> Result<(), String> {
 fn set_league(app: AppHandle, league: String) {
     change(&app, |l| {
         l.undo.clear(); // it holds the other league's prices
-        l.saved.settings.league = Some(league);
+        l.saved.settings.league = Some(league.clone());
         l.saved.session.prices.clear();
+        l.saved.session.league = Some(league);
     });
     std::thread::spawn(move || {
         apply_prices(&app);
@@ -878,7 +969,7 @@ pub fn run() {
         )
         .manage(Core::default())
         .invoke_handler(tauri::generate_handler![
-            get_state, layout, past, new_session, continue_session, correct, set_stash, toggle, undo, set_key, set_league, set_corner, show_overlay, set_with_game, set_count_maps, choose_log, report, setup,
+            get_state, layout, past, new_session, continue_session, correct, set_stash, toggle, set_strategy, save_strategy, remove_strategy, undo, set_key, set_league, set_corner, show_overlay, set_with_game, set_count_maps, set_map_cost, choose_log, report, setup,
             get_shot, draw_box, finish_setup, test_press
         ])
         .on_window_event(|w, e| {
@@ -965,6 +1056,48 @@ mod tests {
         assert!(l.saved.session.excluded.is_empty());
         l.step_back(); // nothing left
         assert_eq!(l.saved.session.started, 5);
+    }
+
+    #[test]
+    fn undo_keeps_what_you_farm() {
+        let farm = |id: &str| Some(Strategy { id: id.into(), ..Default::default() });
+        let mut l = Live::default();
+        l.saved.session.started = 5;
+        l.saved.session.strategy = farm("ritual");
+        l.remember("leave", Some("div"), 1000);
+        l.saved.session.strategy = farm("breach");
+        l.step_back();
+        assert_eq!(l.saved.session.strategy, farm("breach"));
+        // changed in History after finishing
+        l.remember("finish", None, 2000);
+        let old = std::mem::take(&mut l.saved.session);
+        l.saved.past.push(old);
+        l.saved.past[0].strategy = farm("abyss");
+        l.saved.session.strategy = farm("breach");
+        l.step_back();
+        assert_eq!((l.saved.session.started, l.saved.session.strategy.clone()), (5, farm("abyss")));
+    }
+
+    #[test]
+    fn undo_keeps_what_you_pay() {
+        let mut l = Live::default();
+        l.saved.session.started = 5;
+        l.remember("leave", Some("div"), 1000);
+        l.saved.session.map_cost = 0.25;
+        l.step_back();
+        assert_eq!(l.saved.session.map_cost, 0.25);
+        assert_eq!(l.saved.settings.cost(), 0.0);
+        l.saved.settings.map_cost = 0.5;
+        assert_eq!(l.saved.settings.cost(), 0.0, "only when it's on");
+    }
+
+    #[test]
+    fn older_files_get_the_usual_strategies() {
+        let old: Saved = serde_json::from_str(r#"{"past":[{"started":1,"last":2,"tabs":{},"excluded":[],"prices":{}}]}"#).unwrap();
+        assert_eq!((old.strategies.0.len(), old.past[0].strategy.is_none()), (5, true));
+        // removing them all is a choice too
+        let none: Saved = serde_json::from_str(r#"{"strategies":[]}"#).unwrap();
+        assert!(none.strategies.0.is_empty());
     }
 
     #[test]

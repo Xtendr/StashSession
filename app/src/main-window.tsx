@@ -7,7 +7,8 @@ import { Hero, Kept, Stats, Steps, useCountUp, type Stat } from "@/components/to
 import { Term, Tips } from "@/components/tip";
 import { Choice } from "@/components/toggle";
 import { Button } from "@/components/ui/button";
-import { clock, div, duration, faceOf, hasGains, mapCount, spent, summarise, useFresh, useStore, when } from "@/lib/data";
+import { cash, clock, div, duration, faceOf, hasGains, mapCount, spent, summarise, useFresh, useStore, when } from "@/lib/data";
+import { FarmLine } from "./farming";
 import { HelpPage, type Topic } from "./help";
 import { ContinueButton, HistoryPage, usePast } from "./history";
 import { Checks, Groups } from "./lists";
@@ -20,16 +21,17 @@ export function Main() {
   const { state, layout, notice, seen } = useStore(true);
   const [page, setPage] = useState<Page>("session");
   const [help, setHelp] = useState<{ topic?: Topic }>();
+  const [detail, setDetail] = useState<{ id?: string }>();
   const [guide, setGuide] = useState(false);
   if (!state || !layout.length) return null;
   const first = state.setup || !state.ready || guide;
   return (
-    <Tips><AppContext value={{ state, layout, notice, page: first ? undefined : help ? "settings" : page, go: (p) => { setHelp(undefined); setPage(p); }, help: (topic) => { seen(); setHelp({ topic }); } }}>
+    <Tips><AppContext value={{ state, layout, notice, page: first ? undefined : help ? "settings" : page, go: (p) => { setHelp(undefined); setDetail(undefined); setPage(p); }, details: (id) => { setDetail({ id }); setPage("history"); }, help: (topic) => { seen(); setHelp({ topic }); } }}>
       {state.setup ? <Setup />
         : first ? <Welcome onClose={state.ready ? () => setGuide(false) : undefined} />
         : help ? <HelpPage key={help.topic} topic={help.topic} onBack={() => setHelp(undefined)} onGuide={() => setGuide(true)} />
         : page === "stash" ? <StashPage />
-        : page === "history" ? <HistoryPage />
+        : page === "history" ? <HistoryPage detail={detail} />
         : page === "settings" ? <SettingsPage onHelp={() => setHelp({})} />
         : hasGains(state.session) ? <Running /> : <Before />}
     </AppContext></Tips>
@@ -55,6 +57,7 @@ function Before() {
         <Steps done={done} of={layout.length} />
       </Hero>
       <Ask />
+      <FarmLine />
       {done === 0 && <LastSession />}
       <Checks s={s} fresh={fresh} />
       <section className="panel mb-2.5 p-1.25 min-[860px]:grid min-[860px]:grid-cols-2">
@@ -129,7 +132,7 @@ function Running() {
   const showMaps = both && view === "maps";
   const stats: Stat[] = [
     { value: div(s.gained), label: "gained" },
-    { value: div(s.spent), label: "spent", tip: { title: "Spent", text: "What you used up since the start. It's already taken off your profit." } },
+    { value: div(s.spent), label: "spent", tip: { title: "Spent", text: `What you used up since the start${s.costs > 0 ? `, and ${cash(s.costs, s.exalted)} for ${mapCount(maps.count)}` : ""}. It's already taken off your profit.` } },
     ...(s.perHour === null ? [] : [{ value: div(s.perHour), label: "per hour", tip: { title: "Profit per hour", text: `Your profit divided by the time from your first scan to your last one, at ${clock(state.session.last)}.` } }]),
     ...(maps.perMap === null ? [] : [{ value: div(maps.perMap), label: "per map", tip: { title: mapCount(maps.count), text: `Your profit divided by the maps before your last scan. They took ${spent(Math.round(maps.ms / maps.count))} each on average.` } }]),
     { value: duration(s.ms), label: "played" },
@@ -146,6 +149,7 @@ function Running() {
         <Stats stats={stats} />
       </Hero>
       <Checks s={s} fresh={fresh} />
+      <FarmLine s={s} />
       {both && (
         <div className="mb-2.5 flex min-h-7.5 items-center justify-between gap-3">
           <Choice label="What to list" value={view} onChange={setView} options={[["items", "Items"], ["maps", <>Maps <span className="ml-0.75 text-xs font-normal text-muted-foreground">{maps.count + maps.waiting.length}</span></>]]} />

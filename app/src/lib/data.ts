@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useRef, useState } from "react";
 import { mapsOf, type Maps, type Run } from "./maps";
+import { EXALTED, type Strategy } from "./league";
 import type { Day as WorthDay } from "./worth";
 
 export type Count = { n: number | null; check: boolean; rounded: boolean; read?: number };
@@ -15,9 +16,14 @@ export type Session = {
   excluded: string[];
   prices: Record<string, { div: number; at: number; old: boolean }>;
   maps?: Run[];
+  /** What was farmed, if you said so. */
+  strategy?: Strategy;
+  /** What you paid for each map, in Divine. */
+  map_cost?: number;
+  league?: string;
 };
 export type State = {
-  settings: { scanKey: string; overlayKey: string; overlayOn: boolean; overlayCorner: string; league: string | null; withGame: boolean; askWithGame: boolean; countMaps: boolean; askCountMaps: boolean };
+  settings: { scanKey: string; overlayKey: string; overlayOn: boolean; overlayCorner: string; league: string | null; withGame: boolean; askWithGame: boolean; countMaps: boolean; askCountMaps: boolean; buyMaps: boolean; mapCost: number };
   ready: boolean;
   setup: boolean;
   session: Session;
@@ -25,11 +31,16 @@ export type State = {
   stash: Record<string, { at: number; counts: Record<string, Count> }>;
   /** What the stash was worth at the end of each day with a scan, in this league. */
   worth: WorthDay[] | null;
+  strategies: Strategy[];
+  /** Counts from before this belong to another league. */
+  leagueSince: number;
   leagues: string[];
   priceTime: number | null;
   priceError: string | null;
   keyErrors: string[];
   pastCount: number;
+  /** Goes up when a past session changes. */
+  pastTurn: number;
   /** The last thing you did that can be taken back. */
   undo: { kind: "leave" | "count" | "change" | "confirm" | "add" | "remove" | "finish" | "restart"; code: string | null; at: number } | null;
   version: string;
@@ -116,6 +127,8 @@ export type Summary = {
   /** The total is one minus the other. Both are positive. */
   gained: number;
   spent: number;
+  /** The part of `spent` that went into running the maps. */
+  costs: number;
   /** Numbers the app wants you to look at, so the total isn't final. */
   checks: number;
   perHour: number | null;
@@ -131,7 +144,6 @@ export type Summary = {
   exalted: number | null;
 };
 
-const EXALTED = "Metadata/Items/Currency/CurrencyAddModToRare";
 /** A rate from only a few minutes says nothing useful. */
 const RATE_AFTER = 10 * 60_000;
 
@@ -168,12 +180,15 @@ export function summarise(s: Session, layout: Layout): Summary {
     if (rows.length) groups.push({ id: tab.id, label: tab.label, scans: scan.scans, value, rows, checks });
   }
   groups.sort((a, b) => b.value - a.value);
-  const total = groups.reduce((t, g) => t + g.value, 0);
+  const loot = groups.reduce((t, g) => t + g.value, 0);
   const counted = groups.flatMap((g) => g.rows).filter((r) => !r.excluded && r.value);
   const gained = counted.reduce((t, r) => t + Math.max(r.value!, 0), 0);
   const ms = s.last - s.started - s.breaks;
-  const maps = mapsOf(s, Object.fromEntries(layout.map((t) => [t.id, t.items.map((i) => i.code)])), total);
-  return { total, maps, gained, spent: gained - total, checks: groups.reduce((t, g) => t + g.checks, 0), ms, groups, unchanged, startOnly, unscanned, exalted: s.prices[EXALTED]?.div ?? null, perHour: rate(total, ms) };
+  const each = s.map_cost ?? 0;
+  const maps = mapsOf(s, Object.fromEntries(layout.map((t) => [t.id, t.items.map((i) => i.code)])), loot, each);
+  const costs = maps.count * each;
+  const total = loot - costs;
+  return { total, costs, maps, gained, spent: gained - total, checks: groups.reduce((t, g) => t + g.checks, 0), ms, groups, unchanged, startOnly, unscanned, exalted: s.prices[EXALTED]?.div ?? null, perHour: rate(total, ms) };
 }
 const rate = (total: number, ms: number) => (ms >= RATE_AFTER ? total / (ms / 3_600_000) : null);
 
@@ -246,6 +261,11 @@ export function amount(v: number, exalted: number | null): { text: string; unit:
   const a = Math.abs(e);
   if (a < 0.1) return { text: e < 0 ? "-<0.1" : "<0.1", unit: "exalted" };
   return { text: e.toLocaleString("en-US", { maximumFractionDigits: a < 10 ? 1 : 0, minimumFractionDigits: a < 10 ? 1 : 0 }), unit: "exalted" };
+}
+/** The same in a sentence. */
+export function cash(v: number, exalted: number | null, bare = false) {
+  const a = amount(v, exalted);
+  return `${a.text.replace("-", "−")}${a.unit === "exalted" ? " ex" : bare ? "" : " div"}`;
 }
 export const iconOf = (code: string) => `/i/${code.split("/").pop()}.webp`;
 

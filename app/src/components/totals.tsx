@@ -25,7 +25,7 @@ export function useCountUp(target: number, id: number) {
 }
 
 /** The gold panel: the one bright thing on a page. */
-export function Hero({ label, big, title, children }: { label?: React.ReactNode; big?: string; title?: React.ReactNode; children?: React.ReactNode }) {
+export function Hero({ label, big, title, icon = "CurrencyModValues", children }: { icon?: string; label?: React.ReactNode; big?: string; title?: React.ReactNode; children?: React.ReactNode }) {
   return (
     <section className="hero mb-2.5 overflow-hidden rounded-[14px] px-5 pt-4.5 pb-4">
       <div className="flex min-h-23 items-center justify-between gap-4">
@@ -34,7 +34,7 @@ export function Hero({ label, big, title, children }: { label?: React.ReactNode;
           {big && <p className="big text-[60px] leading-[0.95] font-semibold tracking-[-0.045em] whitespace-nowrap text-gold-bright">{big.replace("-", "−")}</p>}
           {title && <h1 className="max-w-76 text-[25px] leading-[1.16] font-semibold tracking-[-0.03em] text-gold-bright">{title}</h1>}
         </div>
-        <ItemIcon code="CurrencyModValues" className="mr-1 size-23 drop-shadow-[0_10px_12px_rgb(26_15_4/0.69)]" />
+        <ItemIcon code={icon} className="mr-1 size-23 drop-shadow-[0_10px_12px_rgb(26_15_4/0.69)]" />
       </div>
       {children}
     </section>

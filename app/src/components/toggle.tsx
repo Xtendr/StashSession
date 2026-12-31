@@ -5,7 +5,7 @@ export function Choice<T extends string | boolean>({ label, value, options, onCh
   return (
     <span className="flex shrink-0 rounded-lg bg-background p-0.5 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.09)]" role="group" aria-label={label}>
       {options.map(([v, text]) => (
-        <button key={String(v)} aria-pressed={value === v} className={cn("h-6.5 rounded-md px-3 text-[13px] font-medium whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring/80", value === v ? "bg-[#303033] text-foreground" : "text-muted-foreground hover:text-foreground")} onClick={() => onChange(v)}>{text}</button>
+        <button key={String(v)} type="button" aria-pressed={value === v} className={cn("h-6.5 rounded-md px-3 text-[13px] font-medium whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring/80", value === v ? "bg-[#303033] text-foreground" : "text-muted-foreground hover:text-foreground")} onClick={() => onChange(v)}>{text}</button>
       ))}
     </span>
   );

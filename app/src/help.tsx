@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Line, Section } from "./settings";
 
-export type Topic = "key" | "stash" | "number" | "price" | "sessions" | "hourly" | "maps" | "feed";
+export type Topic = "key" | "stash" | "number" | "price" | "sessions" | "hourly" | "maps" | "average" | "feed";
 
 /** Answers, with the button that does something about it. `topic` is the one to open first. */
 export function HelpPage({ topic, onBack, onGuide }: { topic?: Topic; onBack: () => void; onGuide: () => void }) {
@@ -61,6 +61,11 @@ export function HelpPage({ topic, onBack, onGuide }: { topic?: Topic; onBack: ()
           <p>Turn on <b>Count maps</b> in Settings, and the app reads which areas you enter from the game's log file. Bosses, logbooks and trials count as a map too. The campaign doesn't.</p>
           <p>Profit per map is your profit divided by the maps before your last scan. Scan now and then while you play, and the Maps list shows what each part earned.</p>
         </>, settings("Open Settings"))}
+        {answer("average", "How your average works", <>
+          <p><b>This league</b> in History takes all your finished sessions in this league together. The session you're playing is added when you finish it. Profit per map shows after 10 maps, and profit per hour after an hour.</p>
+          <p>The items are what your stash gained, so something you traded for counts too. Loot outside the scanned tabs isn't part of it.</p>
+          <p>You can choose what you're farming on the Session page or for a finished session under <b>Days</b>. Then you also see which pays best. It says <b>too close to call</b> when one lucky item could have changed the order.</p>
+        </>)}
         {answer("feed", "Where the prices come from", <>
           <p>Grinding Gear Games publishes what players traded, once an hour. The app uses the last 3 finished hours, so prices are always a little behind.</p>
           <p>A finished session keeps its prices, so old results don't change later.</p>

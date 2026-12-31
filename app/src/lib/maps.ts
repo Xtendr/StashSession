@@ -33,8 +33,8 @@ function gainedBy(s: Session, codes: Record<string, string[]>, time: number) {
   return sum;
 }
 
-/** `codes` are the items that count in each tab. */
-export function mapsOf(s: Session, codes: Record<string, string[]>, total: number): Maps {
+/** `codes` are the items that count in each tab, `each` is what a map cost. `total` is from before those costs. */
+export function mapsOf(s: Session, codes: Record<string, string[]>, total: number, each = 0): Maps {
   const runs = s.maps ?? [];
   const done = runs.filter((r) => r.at < s.last);
   const scans = [...new Set(Object.values(s.tabs).flatMap((t) => [t.first_at, ...(t.steps ?? []).map((x) => x.at), t.last_at]))].sort((a, b) => a - b);
@@ -51,7 +51,7 @@ export function mapsOf(s: Session, codes: Record<string, string[]>, total: numbe
     const next = stretches[i + 1];
     if (next) x.to = next.from;
     const by = next ? gainedBy(s, codes, x.to) : total;
-    x.value = by - before;
+    x.value = by - before - x.runs.length * each;
     before = by;
   });
   const ms = done.reduce((t, r) => t + r.ms, 0);
@@ -59,7 +59,7 @@ export function mapsOf(s: Session, codes: Record<string, string[]>, total: numbe
     count: done.length,
     ms,
     rest: Math.max(s.last - s.started - s.breaks - ms, 0),
-    perMap: done.length ? total / done.length : null,
+    perMap: done.length ? total / done.length - each : null,
     stretches: stretches.reverse(),
     waiting: runs.filter((r) => r.at >= s.last),
   };

@@ -39,7 +39,7 @@ export function Overlay() {
             </div>
             <Kept s={s} className="mt-2.75 h-1.25" />
             {!notice && !s.checks && <p className={cn(line, "justify-between")}><span>{div(s.gained)} gained</span><span>{div(s.spent)} spent</span></p>}
-            {!notice && !s.checks && s.maps.perMap !== null && <p className="mt-1 flex justify-between"><span>{mapCount(s.maps.count)}</span><span>{div(s.maps.perMap)} per map</span></p>}
+            {!notice && !s.checks && s.maps.perMap !== null && <p className="mt-1 flex justify-between gap-2"><span className="truncate">{session.strategy ? mapCount(s.maps.count).replace(" ", ` ${session.strategy.name} `) : mapCount(s.maps.count)}</span><span className="shrink-0">{div(s.maps.perMap)} per map</span></p>}
           </>
         )}
         {scan ? (

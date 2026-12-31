@@ -83,6 +83,19 @@ the list shows what each part of the session earned.
 
 The Stash page shows your net worth in the scanned tabs, and how it changes from day to day.
 
+### See what pays best
+
+![Your league average of 1.79 Divine per map with Breach, Expedition and Ritual compared, next to the Breach page with its profit by stash tab](docs/readme/league.webp)
+
+**This league** in History takes all your finished sessions together: your average per map and per hour, which stash tabs
+the profit came from, and the items that earned you the most. While you play, the Session page shows if you're above or
+below your average.
+
+Want to compare Breach with Expedition? Choose what you're farming, and each one gets its own average. The app says when
+two are too close to call, because one lucky item can change the order. Choosing is optional, and you can add your own.
+
+If you buy your maps, turn on **I buy my maps** in Settings, and the price comes off your profit.
+
 ### A currency overlay in the game
 
 ![The overlay in two states: 3 of 6 tabs scanned before playing, and the profit right after a scan](docs/readme/overlay.webp)
@@ -174,6 +187,10 @@ one such as Ctrl+Shift+S. On some laptops you need to hold Fn for the F keys.
 Scan your stash tabs with F6, play, and scan them again. The app compares the two, uses current prices and shows your
 profit per hour. You don't need a spreadsheet.
 
+**What is the best farming strategy in PoE 2?**
+It depends on your character and on prices, so measure your own. Choose what you're farming before a few sessions, and
+**This league** in History shows which one paid you best.
+
 **Which stash tabs does it read?**
 Currency, Abyss, Essence, Expedition, Delirium and Ritual. You can add items from other tabs by hand.
 
@@ -233,7 +250,7 @@ app/src/                 interface (React, TypeScript, Tailwind)
 app/src-tauri/src/       Rust core: reading, sessions, maps, prices, windows
 app/src-tauri/assets/    slot layout, digit samples and item pictures
 app/src-tauri/tests/     six stash pictures and their right answers
-app/tests/               tests for maps and worth over time
+app/tests/               tests for maps, averages and worth over time
 docs/readme/             the images in this README
 ```
 

@@ -3,6 +3,7 @@
 use crate::maps::Run;
 use crate::prices::Prices;
 use crate::reader::{Scan, State};
+use crate::strategy::Strategy;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -79,6 +80,15 @@ pub struct Session {
     /// Maps entered since the first scan, if you let the app count them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub maps: Vec<Run>,
+    /// What was farmed, if you said so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strategy: Option<Strategy>,
+    /// What you paid for each map, in Divine. Kept so past sessions don't change value.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub map_cost: f64,
+    /// Missing in sessions from before 0.11.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub league: Option<String>,
     /// Prices used for this session, kept so past sessions don't change value.
     pub prices: Prices,
 }
@@ -96,6 +106,10 @@ pub type Stash = BTreeMap<String, Held>;
 pub enum Which {
     Start,
     Now,
+}
+
+fn is_zero(n: &f64) -> bool {
+    *n == 0.0
 }
 
 impl Session {
