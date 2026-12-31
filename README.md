@@ -130,6 +130,18 @@ choose, and hides with a key.
       it back.</p>
     </td>
   </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/readme/away.webp" alt="The question Were you away? after 14 hours without a scan, with the answers New session, Continue without the break and I was playing">
+      <p><b>Forgot to finish?</b> After 3 hours without a scan, the app asks if you were away. A night doesn't count as
+      playing time.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/readme/night.webp" alt="A session of 16 hours and 44 minutes in History, with a button to remove the 14 hours without a scan">
+      <p><b>Fix older sessions too.</b> Open one in History and take the long break out, so the profit per hour is right
+      again.</p>
+    </td>
+  </tr>
 </table>
 
 ### Ready when the game is
