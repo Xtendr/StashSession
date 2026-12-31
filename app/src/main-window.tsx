@@ -56,6 +56,7 @@ function Before() {
       <Hero label={all ? "Everything is saved" : "Before you play"} title={all ? "You can go play now" : <>Press <Kbd className="h-6.75 rounded-[7px] bg-black/35 px-2 text-[17px] text-gold-bright">{state.settings.scanKey}</Kbd> on each tab you want to track</>}>
         <Steps done={done} of={layout.length} />
       </Hero>
+      <GapAsk />
       <Ask />
       <FarmLine />
       {done === 0 && <LastSession />}
@@ -81,6 +82,24 @@ function Before() {
 }
 
 const Dot = () => <span className="size-1.75 shrink-0 rounded-full bg-gain" />;
+
+/** After a long time without a scan, most likely a session nobody finished. */
+function GapAsk() {
+  const { state } = useApp();
+  if (!state.gap) return null;
+  const answer = (was: "new" | "away" | "playing") => invoke("answer_gap", { was });
+  return (
+    <section className="panel mb-2.5 py-2.75 pr-3 pl-3.5 text-sm">
+      <p className="font-medium">Were you away?</p>
+      <p className="mt-0.75 text-xs leading-relaxed text-muted-foreground">There was no scan for {duration(state.gap)}, so that isn't counted as playing time. A new session starts from your first scan after it.</p>
+      <div className="mt-2.5 flex flex-wrap gap-2">
+        <Button size="sm" onClick={() => answer("new")}>New session</Button>
+        <Button variant="secondary" size="sm" onClick={() => answer("away")}>Continue without the break</Button>
+        <Button variant="secondary" size="sm" onClick={() => answer("playing")}>I was playing</Button>
+      </div>
+    </section>
+  );
+}
 
 /** Asked once, one at a time. Settings has the same switches. */
 function Ask() {
@@ -133,7 +152,7 @@ function Running() {
   const stats: Stat[] = [
     { value: div(s.gained), label: "gained" },
     { value: div(s.spent), label: "spent", tip: { title: "Spent", text: `What you used up since the start${s.costs > 0 ? `, and ${cash(s.costs, s.exalted)} for ${mapCount(maps.count)}` : ""}. It's already taken off your profit.` } },
-    ...(s.perHour === null ? [] : [{ value: div(s.perHour), label: "per hour", tip: { title: "Profit per hour", text: `Your profit divided by the time from your first scan to your last one, at ${clock(state.session.last)}.` } }]),
+    ...(s.perHour === null ? [] : [{ value: div(s.perHour), label: "per hour", tip: { title: "Profit per hour", text: `Your profit divided by the time from your first scan to your last one, at ${clock(state.session.last)}, without breaks.` } }]),
     ...(maps.perMap === null ? [] : [{ value: div(maps.perMap), label: "per map", tip: { title: mapCount(maps.count), text: `Your profit divided by the maps before your last scan. They took ${spent(Math.round(maps.ms / maps.count))} each on average.` } }]),
     { value: duration(s.ms), label: "played" },
   ];
@@ -148,6 +167,7 @@ function Running() {
         <Kept s={s} className="mt-3.5" />
         <Stats stats={stats} />
       </Hero>
+      <GapAsk />
       <Checks s={s} fresh={fresh} />
       <FarmLine s={s} />
       {both && (

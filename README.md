@@ -191,6 +191,10 @@ profit per hour. You don't need a spreadsheet.
 It depends on your character and on prices, so measure your own. Choose what you're farming before a few sessions, and
 **This league** in History shows which one paid you best.
 
+**What if I forget to finish a session?**
+After 3 hours without a scan, the app asks if you were away. You can start a new session, continue without the break, or
+say you were playing. History can also take a long break out of an older session.
+
 **Which stash tabs does it read?**
 Currency, Abyss, Essence, Expedition, Delirium and Ritual. You can add items from other tabs by hand.
 

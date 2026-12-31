@@ -53,6 +53,7 @@ export function Overlay() {
           </>
         ) : notice && <p className={cn(line, "leading-snug", notice.kind === "warn" ? "text-warn" : "text-gain")}>{notice.text}</p>}
         {(!notice || scan) && checks}
+        {!!state.gap && (!notice || scan) && <p className={cn(line, "font-medium text-warn")}><TriangleAlert className="size-3.75 shrink-0" /> Were you away? See the app</p>}
       </div>
     </div>
   );

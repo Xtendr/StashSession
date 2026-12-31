@@ -75,6 +75,9 @@ pub struct Session {
     /// Time between finishing and continuing, which isn't playing time.
     #[serde(default)]
     pub breaks: u64,
+    /// Long gaps you said you were playing in.
+    #[serde(default, skip_serializing_if = "is_none")]
+    pub kept: u64,
     pub tabs: BTreeMap<String, TabScan>,
     pub excluded: BTreeSet<String>,
     /// Maps entered since the first scan, if you let the app count them.
@@ -91,6 +94,21 @@ pub struct Session {
     pub league: Option<String>,
     /// Prices used for this session, kept so past sessions don't change value.
     pub prices: Prices,
+}
+
+/// This long without a scan or a map, and you probably weren't playing.
+pub const AWAY: u64 = 3 * 3_600_000;
+/// Nobody needs longer for one map. A longer one was left standing.
+const LONGEST_MAP: u64 = 3_600_000;
+
+/// A long time without a scan or a map, until you say what it was. It counts as a break meanwhile.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Gap {
+    pub from: u64,
+    pub to: u64,
+    /// The session as it was, without prices, and only the scans since. For telling them apart again.
+    before: Session,
+    since: Session,
 }
 
 /// What a tab held at its latest scan, kept across sessions to value the whole stash.
@@ -110,6 +128,75 @@ pub enum Which {
 
 fn is_zero(n: &f64) -> bool {
     *n == 0.0
+}
+
+fn is_none(ms: &u64) -> bool {
+    *ms == 0
+}
+
+/// Not in any slot on one side means there were none.
+fn fill(a: &mut BTreeMap<String, Count>, b: &mut BTreeMap<String, Count>) {
+    for c in a.keys().chain(b.keys()).cloned().collect::<Vec<_>>() {
+        a.entry(c.clone()).or_insert(Count::new(Some(0)));
+        b.entry(c).or_insert(Count::new(Some(0)));
+    }
+}
+
+/// The long stretches between `from` and `to` in which nothing happened.
+fn holes(mut busy: Vec<(u64, u64)>, from: u64, to: u64) -> Vec<(u64, u64)> {
+    busy.push((to, to));
+    busy.sort();
+    let mut reach = from;
+    let mut out = vec![];
+    for (a, b) in busy {
+        let a = a.min(to);
+        if a.saturating_sub(reach) >= AWAY {
+            out.push((reach, a));
+        }
+        reach = reach.max(b);
+    }
+    out
+}
+
+impl Gap {
+    /// Two sessions out of one: up to the gap, and from the first scan after it.
+    /// What that scan found belongs to the first, because it's from before the second began.
+    fn split(self, both: &Session) -> (Session, Session) {
+        let Gap { from, to, before: mut old, since: mut new } = self;
+        for (id, t) in &mut new.tabs {
+            // `both` has the numbers you corrected
+            if let Some(b) = both.tabs.get(id) {
+                t.now = b.now.clone();
+            }
+            if t.scans == 1 {
+                t.start = t.now.clone();
+            }
+            fill(&mut t.start, &mut t.now);
+        }
+        for (id, t) in &mut old.tabs {
+            let Some(b) = both.tabs.get(id) else { continue };
+            t.start = b.start.clone();
+            t.now = match new.tabs.get(id) {
+                Some(n) => {
+                    t.scans = t.scans.max(2);
+                    n.start.clone()
+                }
+                None => b.now.clone(),
+            };
+            fill(&mut t.start, &mut t.now);
+        }
+        old.last = old.last.max(from);
+        old.maps = both.maps.iter().filter(|r| r.at < to).cloned().collect();
+        old.excluded = both.excluded.clone();
+        new.maps = both.maps.iter().filter(|r| r.at >= new.started).cloned().collect();
+        for s in [&mut old, &mut new] {
+            s.prices = both.prices.clone();
+            s.strategy = both.strategy.clone();
+            s.map_cost = both.map_cost;
+            s.league = both.league.clone();
+        }
+        (old, new)
+    }
 }
 
 impl Session {
@@ -141,12 +228,7 @@ impl Session {
                     t.steps.push(Step { at: t.last_at, counts });
                 }
                 t.now = counts;
-                // not in any slot on one side means there were none
-                let none = Count::new(Some(0));
-                for c in t.start.keys().chain(t.now.keys()).cloned().collect::<Vec<_>>() {
-                    t.start.entry(c.clone()).or_insert(none.clone());
-                    t.now.entry(c).or_insert(none.clone());
-                }
+                fill(&mut t.start, &mut t.now);
                 t.last_at = at;
                 t.scans += 1;
                 false
@@ -157,6 +239,53 @@ impl Session {
                 true
             }
         }
+    }
+
+    /// Adds a scan and asks about the time before it if that was long. `gap` is the question, if there is one.
+    pub fn scanned(&mut self, scan: &Scan, at: u64, before: Option<&BTreeMap<String, Count>>, gap: &mut Option<Gap>) -> bool {
+        if let Some((from, to)) = self.away(at) {
+            // an older question nobody answered stays a break
+            let before = Session { prices: Prices::default(), ..self.clone() };
+            *gap = Some(Gap { from, to, before, since: Session::default() });
+            self.breaks += to - from;
+        }
+        if let Some(g) = gap {
+            g.since.add(scan, at, before);
+        }
+        self.add(scan, at, before)
+    }
+
+    /// The longest time without a scan or a map since the latest scan, if it's long enough to ask about.
+    fn away(&self, now: u64) -> Option<(u64, u64)> {
+        if self.started == 0 {
+            return None;
+        }
+        holes(self.playing(), self.last, now).into_iter().max_by_key(|(a, b)| b - a)
+    }
+
+    /// When something happened, from and to.
+    fn playing(&self) -> Vec<(u64, u64)> {
+        let scans = self.tabs.values().flat_map(|t| [t.first_at, t.last_at].into_iter().chain(t.steps.iter().map(|s| s.at)));
+        scans.map(|at| (at, at)).chain(self.maps.iter().map(|r| (r.at, r.at + r.ms.min(LONGEST_MAP)))).collect()
+    }
+
+    /// Long gaps still counted as playing time, like a night after forgetting to finish. Zero for none.
+    pub fn long_breaks(&self) -> u64 {
+        let all: u64 = holes(self.playing(), self.started, self.last).iter().map(|(a, b)| b - a).sum();
+        Some(all.saturating_sub(self.breaks + self.kept)).filter(|ms| *ms >= AWAY).unwrap_or(0)
+    }
+
+    /// You were playing after all.
+    pub fn keep(&mut self, gap: Gap) {
+        self.breaks = self.breaks.saturating_sub(gap.to - gap.from);
+        self.kept += gap.to - gap.from;
+    }
+
+    /// Becomes the session since the gap, and returns the one before it.
+    pub fn split(&mut self, gap: Gap) -> Session {
+        let (old, new) = gap.split(self);
+        *self = new;
+        old
     }
 
     pub fn correct(&mut self, tab: &str, code: &str, which: Which, n: u32) {
@@ -309,6 +438,91 @@ mod tests {
         // a second break adds up
         s.resume(Session::default(), 15000);
         assert_eq!(s.last - s.started - s.breaks, 3000);
+    }
+
+    const HOUR: u64 = 3_600_000;
+
+    /// Three in the evening become five, and nine the next day after a forgotten finish.
+    fn forgotten() -> (Session, Option<Gap>) {
+        let (mut s, mut gap) = (Session::default(), None);
+        s.scanned(&scan("currency", &[("div", Some(3))]), HOUR, None, &mut gap);
+        s.scanned(&scan("currency", &[("div", Some(5))]), 3 * HOUR, None, &mut gap);
+        assert!(gap.is_none());
+        s.scanned(&scan("currency", &[("div", Some(6)), ("ex", Some(1))]), 17 * HOUR, None, &mut gap);
+        s.scanned(&scan("abyss", &[("rib", Some(2))]), 17 * HOUR + 5, None, &mut gap);
+        (s, gap)
+    }
+
+    #[test]
+    fn a_night_is_a_break_until_you_answer() {
+        let (mut s, gap) = forgotten();
+        let gap = gap.unwrap();
+        assert_eq!((gap.from, gap.to, s.breaks), (3 * HOUR, 17 * HOUR, 14 * HOUR));
+        assert_eq!(s.long_breaks(), 0);
+        s.keep(gap);
+        assert_eq!((s.breaks, s.long_breaks()), (0, 0), "played, so it isn't offered in History either");
+    }
+
+    #[test]
+    fn a_new_session_begins_with_the_scan_after_the_gap() {
+        let (mut s, mut gap) = forgotten();
+        s.scanned(&scan("currency", &[("div", Some(9))]), 18 * HOUR, None, &mut gap);
+        s.correct("currency", "div", Which::Start, 2);
+        s.correct("currency", "div", Which::Now, 10);
+        let old = s.split(gap.unwrap());
+        assert_eq!((old.started, old.last, old.breaks, old.tabs.len()), (HOUR, 3 * HOUR, 0, 1));
+        let t = &old.tabs["currency"];
+        assert_eq!((n(&t.start, "div"), n(&t.now, "div"), n(&t.start, "ex"), n(&t.now, "ex")), (Some(2), Some(6), Some(0), Some(1)));
+        assert_eq!((s.started, s.last, s.breaks, s.tabs.len()), (17 * HOUR, 18 * HOUR, 0, 2));
+        let t = &s.tabs["currency"];
+        assert_eq!((n(&t.start, "div"), n(&t.now, "div"), n(&t.start, "ex"), n(&t.now, "ex")), (Some(6), Some(10), Some(1), Some(0)));
+    }
+
+    #[test]
+    fn only_starting_counts_before_the_gap_still_make_a_session() {
+        let (mut s, mut gap) = (Session::default(), None);
+        s.scanned(&scan("currency", &[("div", Some(3))]), HOUR, None, &mut gap);
+        s.scanned(&scan("currency", &[("div", Some(7))]), 15 * HOUR, None, &mut gap);
+        s.correct("currency", "div", Which::Now, 8);
+        let old = s.split(gap.unwrap());
+        assert!(old.finished() && !s.finished());
+        assert_eq!((n(&old.tabs["currency"].now, "div"), n(&s.tabs["currency"].start, "div")), (Some(8), Some(8)));
+    }
+
+    #[test]
+    fn maps_show_that_you_were_playing() {
+        let run = |at, ms| Run { at, name: "Riverside".into(), ms };
+        let mut s = Session::default();
+        s.add(&scan("currency", &[]), HOUR, None);
+        s.maps = vec![run(3 * HOUR, HOUR / 2), run(5 * HOUR, HOUR / 2)];
+        assert_eq!(s.away(6 * HOUR), None);
+        // played on until half past, and in the morning before the scan
+        s.maps.push(run(20 * HOUR, HOUR / 2));
+        assert_eq!(s.away(21 * HOUR), Some((5 * HOUR + HOUR / 2, 20 * HOUR)));
+        // left standing in a map overnight
+        s.maps = vec![run(2 * HOUR, 14 * HOUR)];
+        assert_eq!(s.away(17 * HOUR), Some((3 * HOUR, 17 * HOUR)));
+        let mut gap = None;
+        s.scanned(&scan("currency", &[]), 17 * HOUR, None, &mut gap);
+        let old = s.split(gap.unwrap());
+        assert_eq!((old.last, old.maps.len(), s.maps.len()), (3 * HOUR, 1, 0));
+    }
+
+    #[test]
+    fn older_sessions_can_lose_their_night() {
+        let mut s = Session::default();
+        for at in [1, 3, 17, 18] {
+            s.add(&scan("currency", &[]), at * HOUR, None);
+        }
+        assert_eq!(s.long_breaks(), 14 * HOUR);
+        s.breaks += s.long_breaks();
+        assert_eq!((s.long_breaks(), s.last - s.started - s.breaks), (0, 3 * HOUR));
+        // finished and continued: that break is out already
+        let mut s = Session::default();
+        s.add(&scan("currency", &[]), HOUR, None);
+        s.resume(Session::default(), 12 * HOUR);
+        s.add(&scan("currency", &[]), 13 * HOUR, None);
+        assert_eq!(s.long_breaks(), 0);
     }
 
     #[test]

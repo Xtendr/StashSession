@@ -102,3 +102,10 @@ test("only this league's sessions", () => {
 test("costs as people type them", () => {
   assert.deepEqual(["", "0,25", " 3 ", ".5", "2.", "a", "1.2.3", "-1", "."].map(readCost), [0, 0.25, 3, 0.5, 2, null, null, null, null]);
 });
+
+test("a session too short for a rate isn't in the profit per hour", () => {
+  const short = played(undefined, [["div", 50, 1]], 0, 0);
+  short.sum.perHour = null;
+  const a = average([played(undefined, [["div", 2, 1]], 0, 2), short]);
+  assert.deepEqual([a.perHour, a.total], [1, 52]);
+});

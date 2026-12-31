@@ -74,7 +74,7 @@ function useUndo() {
   }, [has]);
   if (!u || left <= 0) return undefined;
   const name = layout.flatMap((t) => t.items).find((i) => i.code === u.code)?.name ?? "Item";
-  return { leave: `${name} left out`, count: `${name} counted again`, change: `${name} changed`, confirm: `${name} confirmed`, add: `${name} added`, remove: `${name} removed`, finish: "Session saved in History", restart: "Starting counts cleared" }[u.kind];
+  return { leave: `${name} left out`, count: `${name} counted again`, change: `${name} changed`, confirm: `${name} confirmed`, add: `${name} added`, remove: `${name} removed`, finish: "Session saved in History", restart: "Starting counts cleared", split: "Earlier session saved in History", away: "Break left out", played: "Counted as playing time" }[u.kind];
 }
 
 type ShellProps = {

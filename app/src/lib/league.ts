@@ -13,7 +13,7 @@ const TONIGHT_MAPS = 5;
 const TONIGHT_TIME = 1_800_000;
 
 export type By = "map" | "hour";
-export type Played = { session: Session; sum: Pick<Summary, "total" | "costs" | "ms" | "groups"> & { maps: { count: number } } };
+export type Played = { session: Session; sum: Pick<Summary, "total" | "costs" | "ms" | "groups"> & { perHour?: number | null; maps: { count: number } } };
 export type Best = { code: string; name: string; tab: string; n: number; value: number };
 export type Average = {
   sessions: number;
@@ -42,11 +42,16 @@ export const inLeague = (s: Session, state: Pick<State, "leagueSince" | "setting
 export function average(list: Played[]): Average {
   const tabs = new Map<string, Average["tabs"][number]>();
   const items = new Map<string, Best>();
-  let maps = 0, mapTotal = 0, ms = 0, total = 0, costs = 0, luck = 0;
+  let maps = 0, mapTotal = 0, ms = 0, rateMs = 0, rateTotal = 0, total = 0, costs = 0, luck = 0;
   for (const { session, sum } of list) {
     total += sum.total;
     costs += sum.costs;
     ms += sum.ms;
+    // too short to say anything about a rate, or it isn't known how long it took
+    if (sum.perHour !== null) {
+      rateMs += sum.ms;
+      rateTotal += sum.total;
+    }
     if (sum.maps.count) {
       maps += sum.maps.count;
       mapTotal += sum.total;
@@ -79,7 +84,7 @@ export function average(list: Played[]): Average {
   return {
     sessions: list.length, maps, ms, total, costs, luck,
     perMap: maps >= ENOUGH_MAPS ? mapTotal / maps : null,
-    perHour: ms >= ENOUGH_TIME ? total / (ms / 3_600_000) : null,
+    perHour: rateMs >= ENOUGH_TIME ? rateTotal / (rateMs / 3_600_000) : null,
     mixed: maps > 0 && list.some((x) => !x.sum.maps.count),
     tabs: [...tabs.values()].filter((t) => t.value).sort((a, b) => b.value - a.value),
     items: [...items.values()].filter((i) => i.n).sort((a, b) => b.value - a.value),

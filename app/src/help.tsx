@@ -55,8 +55,9 @@ export function HelpPage({ topic, onBack, onGuide }: { topic?: Topic; onBack: ()
             <>Click <b>Finish session</b>. It's saved in History, and next time you begin with the first step again.</>,
           ]} />
           <p>Finished too early? Click <b>Continue</b> in History. The break isn't counted as playing time.</p>
+          <p>Forgot to finish? After 3 hours without a scan, the app asks if you were away. For an older session, open it in History and click <b>Remove the long break</b>.</p>
         </>)}
-        {answer("hourly", "How profit per hour is worked out", <p>Your profit divided by the time from your first scan to your last one. It shows up after 10 minutes, because a shorter time says very little.</p>)}
+        {answer("hourly", "How profit per hour is worked out", <p>Your profit divided by the time from your first scan to your last one, without breaks. It shows up after 10 minutes, because a shorter time says very little.</p>)}
         {answer("maps", "How maps are counted", <>
           <p>Turn on <b>Count maps</b> in Settings, and the app reads which areas you enter from the game's log file. Bosses, logbooks and trials count as a map too. The campaign doesn't.</p>
           <p>Profit per map is your profit divided by the maps before your last scan. Scan now and then while you play, and the Maps list shows what each part earned.</p>

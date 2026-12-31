@@ -27,6 +27,8 @@ export type State = {
   ready: boolean;
   setup: boolean;
   session: Session;
+  /** A long time without a scan or a map, in milliseconds, until you say what it was. */
+  gap: number | null;
   /** Latest scan of each tab, whichever session it was in. */
   stash: Record<string, { at: number; counts: Record<string, Count> }>;
   /** What the stash was worth at the end of each day with a scan, in this league. */
@@ -42,7 +44,7 @@ export type State = {
   /** Goes up when a past session changes. */
   pastTurn: number;
   /** The last thing you did that can be taken back. */
-  undo: { kind: "leave" | "count" | "change" | "confirm" | "add" | "remove" | "finish" | "restart"; code: string | null; at: number } | null;
+  undo: { kind: "leave" | "count" | "change" | "confirm" | "add" | "remove" | "finish" | "restart" | "split" | "away" | "played"; code: string | null; at: number } | null;
   version: string;
 };
 /** A `guest` is an item from elsewhere that a slot for anything can hold. */

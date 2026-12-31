@@ -97,6 +97,19 @@ export function HistoryPage({ detail }: { detail?: { id?: string } }) {
   );
 }
 
+/** For sessions that ran on overnight. */
+function LongBreak({ session, ms }: { session: Session; ms: number }) {
+  const [long, setLong] = useState(0);
+  useEffect(() => void invoke<number>("long_breaks", { started: session.started }).then(setLong), [session.started, ms]);
+  if (!long) return null;
+  return (
+    <div className="flex items-center gap-2.75 pr-2.25 pb-1 pl-12.75 text-[13px] text-muted-foreground">
+      <span className="min-w-0 flex-1">{duration(long)} without a scan</span>
+      <button className="h-7 shrink-0 rounded-md px-1.5 font-medium text-foreground/85 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/80" onClick={() => invoke("leave_out_breaks", { started: session.started })}>Remove the long break</button>
+    </div>
+  );
+}
+
 type RowProps = { session: Session; sum: Summary; now: boolean; open: boolean; onToggle: () => void; action: React.ReactNode };
 
 function SessionRow({ session, sum, now, open, onToggle, action }: RowProps) {
@@ -118,6 +131,7 @@ function SessionRow({ session, sum, now, open, onToggle, action }: RowProps) {
       {open && (
         <div className="pt-1 pb-2">
           <FarmPast session={session} />
+          <LongBreak session={session} ms={sum.ms} />
           {sum.maps.perMap !== null && <p className="pb-1 pl-12.75 text-[13px] text-muted-foreground">{div(sum.maps.perMap)} per map, {spent(sum.maps.ms)} in maps</p>}
           {!groups.length ? <p className="py-1 pl-12.75 text-[13px] text-muted-foreground">Nothing changed in this session</p>
             : all ? <Groups groups={groups} exalted={sum.exalted} locked />

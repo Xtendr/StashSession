@@ -4,7 +4,7 @@ use crate::helper::{self, Helper};
 use crate::maps::{self, Log};
 use crate::prices::{Market, Prices, EXALTED};
 use crate::reader::{self, Place, Scan, ScanError, State as Slot, ITEMS, TABS};
-use crate::session::{Count, Held, Session, Stash, Which};
+use crate::session::{Count, Gap, Held, Session, Stash, Which};
 use crate::strategy::{Strategies, Strategy};
 use crate::time::day;
 use base64::Engine;
@@ -89,6 +89,8 @@ const BY_HAND: &str = "manual";
 struct Saved {
     settings: Settings,
     session: Session,
+    /// Were you playing all that time? Asked until you answer.
+    gap: Option<Gap>,
     past: Vec<Session>,
     strategies: Strategies,
     stash: Stash,
@@ -157,8 +159,11 @@ struct Undo {
     code: Option<String>,
     at: u64,
     session: Session,
+    gap: Option<Gap>,
     stash: Stash,
     past: usize,
+    /// The past session that changed, by its start, and the breaks it had.
+    breaks: Option<(u64, u64)>,
 }
 
 impl Live {
@@ -175,8 +180,8 @@ impl Live {
         if self.undo.len() == 20 {
             self.undo.remove(0);
         }
-        let Saved { session, stash, past, .. } = &self.saved;
-        self.undo.push(Undo { kind, code: code.map(Into::into), at, session: session.clone(), stash: stash.clone(), past: past.len() });
+        let Saved { session, gap, stash, past, .. } = &self.saved;
+        self.undo.push(Undo { kind, code: code.map(Into::into), at, session: session.clone(), gap: gap.clone(), stash: stash.clone(), past: past.len(), breaks: None });
     }
 
     fn step_back(&mut self) {
@@ -184,6 +189,13 @@ impl Live {
         let gone = self.saved.past.split_off(u.past.min(self.saved.past.len()));
         let now = std::mem::replace(&mut self.saved.session, u.session);
         self.saved.stash = u.stash;
+        self.saved.gap = u.gap;
+        if let Some((started, breaks)) = u.breaks {
+            if let Some(s) = self.saved.past.iter_mut().find(|s| s.started == started) {
+                s.breaks = breaks;
+            }
+            self.past_turn += 1;
+        }
         // what you farm and pay isn't part of a step, so a choice made since then stays
         if let Some(same) = gone.into_iter().chain([now]).find(|s| s.started == self.saved.session.started) {
             self.saved.session.strategy = same.strategy;
@@ -195,6 +207,51 @@ impl Live {
             u.at = 0;
         }
     }
+
+    /// What the long gap was.
+    fn answer(&mut self, was: Was, now: u64) {
+        if self.saved.gap.is_none() {
+            return;
+        }
+        self.remember(match was { Was::New => "split", Was::Away => "away", Was::Playing => "played" }, None, now);
+        let Some(gap) = self.saved.gap.take() else { return };
+        match was {
+            Was::Away => {} // it's a break already
+            Was::Playing => self.saved.session.keep(gap),
+            Was::New => {
+                let old = self.saved.session.split(gap);
+                if old.finished() {
+                    self.saved.past.push(old);
+                } else if let Some(u) = self.undo.last_mut() {
+                    u.kind = "restart";
+                }
+            }
+        }
+    }
+
+    /// Takes the long gaps out of a session that was never asked about them.
+    fn leave_out(&mut self, started: u64, now: u64) {
+        self.remember("away", None, now);
+        let Saved { session, past, .. } = &mut self.saved;
+        if let Some(s) = past.iter_mut().find(|s| s.started == started) {
+            if let Some(u) = self.undo.last_mut() {
+                u.breaks = Some((started, s.breaks));
+            }
+            s.breaks += s.long_breaks();
+        } else if session.started == started {
+            session.breaks += session.long_breaks();
+        }
+        self.past_turn += 1;
+    }
+}
+
+/// The answers about a long gap.
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Was {
+    New,
+    Away,
+    Playing,
 }
 
 struct Shot {
@@ -267,6 +324,7 @@ fn view(l: &Live) -> Value {
         "ready": l.saved.settings.spot.is_some(),
         "setup": l.setup,
         "session": l.saved.session,
+        "gap": l.saved.gap.as_ref().map(|g| g.to - g.from),
         "stash": l.saved.stash,
         "strategies": l.saved.strategies,
         "leagueSince": l.saved.league_since,
@@ -397,8 +455,8 @@ fn record(app: &AppHandle, scan: &Scan) {
     let unknown = scan.slots.iter().filter(|s| s.code.is_empty()).count();
     let (first, unsure) = change(app, |l| {
         l.undo.clear();
-        let before = l.saved.stash.get(&scan.tab).map(|h| &h.counts);
-        let first = l.saved.session.add(scan, now_ms(), before);
+        let Saved { session, gap, stash, .. } = &mut l.saved;
+        let first = session.scanned(scan, now_ms(), stash.get(&scan.tab).map(|h| &h.counts), gap);
         l.saved.session.league = l.league();
         let unsure = l.saved.session.tabs[&scan.tab].now.values().filter(|c| c.check).count();
         l.saved.session.update_stash(&mut l.saved.stash);
@@ -641,6 +699,7 @@ fn new_session(app: AppHandle) {
     change(&app, |l| {
         l.remember(if l.saved.session.finished() { "finish" } else { "restart" }, None, now_ms());
         let old = std::mem::take(&mut l.saved.session);
+        l.saved.gap = None;
         l.saved.session.prices = l.prices.clone();
         l.saved.session.map_cost = l.saved.settings.cost();
         // most likely the same again
@@ -660,11 +719,32 @@ fn continue_session(app: AppHandle) {
         }
         let Some(mut s) = l.saved.past.pop() else { return };
         l.undo.clear();
+        l.saved.gap = None;
         s.resume(std::mem::take(&mut l.saved.session), now_ms());
         s.prices.extend(l.prices.clone());
         l.saved.session = s;
     });
     sync_maps(&app);
+}
+
+#[tauri::command]
+fn answer_gap(app: AppHandle, was: Was) {
+    change(&app, |l| l.answer(was, now_ms()));
+    sync_maps(&app);
+}
+
+/// Milliseconds of long gaps that still count as playing time in the session that began at `started`.
+#[tauri::command]
+fn long_breaks(app: AppHandle, started: u64) -> u64 {
+    let core = app.state::<Core>();
+    let l = core.live.lock().unwrap();
+    let ms = l.saved.past.iter().chain([&l.saved.session]).find(|s| s.started == started).map_or(0, Session::long_breaks);
+    ms
+}
+
+#[tauri::command]
+fn leave_out_breaks(app: AppHandle, started: u64) {
+    change(&app, |l| l.leave_out(started, now_ms()));
 }
 
 #[tauri::command]
@@ -969,7 +1049,7 @@ pub fn run() {
         )
         .manage(Core::default())
         .invoke_handler(tauri::generate_handler![
-            get_state, layout, past, new_session, continue_session, correct, set_stash, toggle, set_strategy, save_strategy, remove_strategy, undo, set_key, set_league, set_corner, show_overlay, set_with_game, set_count_maps, set_map_cost, choose_log, report, setup,
+            get_state, layout, past, new_session, continue_session, answer_gap, long_breaks, leave_out_breaks, correct, set_stash, toggle, set_strategy, save_strategy, remove_strategy, undo, set_key, set_league, set_corner, show_overlay, set_with_game, set_count_maps, set_map_cost, choose_log, report, setup,
             get_shot, draw_box, finish_setup, test_press
         ])
         .on_window_event(|w, e| {
@@ -1089,6 +1169,36 @@ mod tests {
         assert_eq!(l.saved.settings.cost(), 0.0);
         l.saved.settings.map_cost = 0.5;
         assert_eq!(l.saved.settings.cost(), 0.0, "only when it's on");
+    }
+
+    #[test]
+    fn an_answer_about_a_gap_can_be_taken_back() {
+        const HOUR: u64 = 3_600_000;
+        let scan = Scan { tab: "currency".into(), label: "Currency".into(), slots: vec![] };
+        let mut l = Live::default();
+        for at in [1, 2, 16] {
+            let Saved { session, gap, .. } = &mut l.saved;
+            session.scanned(&scan, at * HOUR, None, gap);
+        }
+        // it has to survive closing the app
+        l.saved = serde_json::from_slice(&serde_json::to_vec(&l.saved).unwrap()).unwrap();
+        l.answer(Was::New, 0);
+        assert_eq!((l.saved.past.len(), l.saved.session.started, l.saved.gap.is_none()), (1, 16 * HOUR, true));
+        l.step_back();
+        assert_eq!((l.saved.past.len(), l.saved.session.started, l.saved.gap.is_some()), (0, HOUR, true));
+        l.answer(Was::Playing, 0);
+        assert_eq!(l.saved.session.breaks, 0);
+        l.step_back();
+        l.answer(Was::Away, 0);
+        assert_eq!(l.saved.session.breaks, 14 * HOUR);
+        // one from before the question existed
+        l.saved.session.breaks = 0;
+        let old = std::mem::take(&mut l.saved.session);
+        l.saved.past.push(old);
+        l.leave_out(HOUR, 0);
+        assert_eq!(l.saved.past[0].breaks, 14 * HOUR);
+        l.step_back();
+        assert_eq!(l.saved.past[0].breaks, 0);
     }
 
     #[test]
